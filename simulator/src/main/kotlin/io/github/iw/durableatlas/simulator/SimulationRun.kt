@@ -97,6 +97,15 @@ class SimulationRun(
     private val nexusCounters = ConcurrentHashMap<String, Int>()
     private val localCounters = HashMap<String, Int>()
     private val externals = ConcurrentHashMap.newKeySet<String>()
+
+    /** How many side effects each run has met so far, by (workflow id, run id). */
+    private val sideEffectsMet = ConcurrentHashMap<Pair<String, String>, Int>()
+
+    /** The side effects whose own function ran, with what it drew. */
+    private val drawn = mutableListOf<Action.SideEffect>()
+
+    /** The run ids of each workflow id, in the order its runs started. */
+    private val runsOfId = ConcurrentHashMap<String, MutableList<String>>()
     private val learnt = AtomicReference(Setup(emptySet()))
     private val construction = AtomicReference<String?>(null)
     private val failure = AtomicReference<String?>(null)
@@ -780,6 +789,32 @@ class SimulationRun(
         .filterIsInstance<Action.SideEffect>()
         .firstOrNull { it.occurrence == occurrence && (it.run == null || it.run.matches(runOf(info.workflowId, info.runId, info.workflowType))) }
 
+    /**
+     * Which side effect of its workflow id the [nth] one of [info]'s run is, counting on through
+     * continue-as-new: every other run of the workflow id met so far ran before this one.
+     */
+    fun sideEffectNumber(info: WorkflowInfo, nth: Int): Int {
+        sideEffectsMet.merge(info.workflowId to info.runId, nth, ::maxOf)
+        return nth + sideEffectsMet.entries.filter { (run, _) -> run.first == info.workflowId && run.second != info.runId }.sumOf { it.value }
+    }
+
+    /**
+     * A run id for [info]'s run that is the same at every step, unlike the test server's: made from the
+     * workflow id and which run of it this is. The SDK's own randomness is seeded from it.
+     */
+    fun steadyRunId(info: WorkflowInfo): String {
+        val ids = runsOfId.computeIfAbsent(info.workflowId) { mutableListOf() }
+        val nth = synchronized(ids) { ids.indexOf(info.runId).takeIf { it >= 0 } ?: ids.size.also { ids += info.runId } } + 1
+        return java.util.UUID.nameUUIDFromBytes("${info.workflowId}/$nth".toByteArray()).toString()
+    }
+
+    /** Keeps what a side effect's own function drew, where JSON can carry it back into a later run. */
+    fun sideEffectDrawn(info: WorkflowInfo, number: Int, value: Any?) {
+        val payload = dataConverter.toPayload(value).orElse(null) ?: return
+        if (payload.metadataMap["encoding"]?.toStringUtf8() !in setOf("json/plain", "binary/null")) return
+        synchronized(drawn) { drawn += Action.SideEffect(number, Payloads.json(payload), RunSelector(workflowId = info.workflowId)) }
+    }
+
     fun <T> awaiting(info: WorkflowInfo, what: String, body: () -> T): T {
         val list = awaits.computeIfAbsent(info.runId) { java.util.Collections.synchronizedList(mutableListOf()) }
         val entry = "${info.workflowType} ${info.workflowId}: $what"
@@ -1268,6 +1303,7 @@ class SimulationRun(
             resultTypes = resultTypes.toMap(),
             childQueues = childQueues.toMap(),
             progress = marks.toList(),
+            drawn = synchronized(drawn) { drawn.toList() },
         )
     }
 

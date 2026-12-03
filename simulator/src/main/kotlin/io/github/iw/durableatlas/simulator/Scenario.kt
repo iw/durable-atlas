@@ -299,7 +299,11 @@ sealed interface Action {
         }
     }
 
-    /** The value the [occurrence]-th `sideEffect` of a run records, in place of what its function draws. */
+    /**
+     * The value the [occurrence]-th `sideEffect` of a workflow id records, in place of what its function
+     * draws. The count goes on through continue-as-new: the first side effect of a second run follows
+     * the last of the first.
+     */
     data class SideEffect(val occurrence: Int, val value: JsonNode?, val run: RunSelector? = null) : Decision {
         override fun toJson(): ObjectNode = obj().put("sideEffect", occurrence).also { node ->
             node.set<JsonNode>("value", value ?: JsonNodeFactory.instance.nullNode())

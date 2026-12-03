@@ -24,15 +24,19 @@ import java.util.function.Supplier
  * It decides how a child runs, whoever registered the child's code: its code, an answer as a whole,
  * or a question. And it puts every activity attempt through [SimulationRun.attempt], which in level 2
  * runs the activity's real code one attempt at a time.
+ *
+ * It also gives the SDK's own randomness a seed that is the same at every step (see [steadyRandomness]).
  */
 class Observer(private val run: SimulationRun) : WorkerInterceptorBase() {
     override fun interceptWorkflow(next: WorkflowInboundCallsInterceptor): WorkflowInboundCallsInterceptor =
         object : WorkflowInboundCallsInterceptorBase(next) {
             override fun init(outboundCalls: WorkflowOutboundCallsInterceptor) {
+                steadyRandomness()
                 super.init(Outbound(outboundCalls))
             }
 
             override fun execute(input: WorkflowInboundCallsInterceptor.WorkflowInput): WorkflowInboundCallsInterceptor.WorkflowOutput {
+                steadyRandomness()
                 val info = Workflow.getInfo()
                 if (info.parentWorkflowId.isPresent) {
                     when (val decision = run.childDecision(info)) {
@@ -66,6 +70,26 @@ class Observer(private val run: SimulationRun) : WorkerInterceptorBase() {
             override fun execute(input: ActivityInboundCallsInterceptor.ActivityInput): ActivityInboundCallsInterceptor.ActivityOutput =
                 run.attempt(context, input.arguments) { super.execute(input) }
         }
+
+    /**
+     * Makes `Workflow.randomUUID()` and `Workflow.newRandom()`, which no interceptor sees, draw the same
+     * at every step. The SDK seeds them from the run's original run id, which the test server makes up
+     * afresh on every run; this puts in its place one made from the workflow id and which run of it
+     * this is ([SimulationRun.steadyRunId]). Only a reset changes the seed again, and a simulation never
+     * resets. Where the SDK keeps the seed elsewhere, nothing changes: the randomness draws anew.
+     */
+    private fun steadyRandomness() {
+        runCatching {
+            fun Any.field(name: String): Any? = generateSequence<Class<*>>(javaClass) { it.superclass }
+                .firstNotNullOf { type -> runCatching { type.getDeclaredField(name) }.getOrNull() }
+                .also { it.isAccessible = true }.get(this)
+            val root = Class.forName("io.temporal.internal.sync.WorkflowInternal")
+                .getDeclaredMethod("getRootWorkflowContext").also { it.isAccessible = true }.invoke(null)
+            val machines = root.field("replayContext")!!.field("workflowStateMachines")!!
+            machines.javaClass.getDeclaredField("currentRunId").also { it.isAccessible = true }
+                .set(machines, run.steadyRunId(Workflow.getInfo()))
+        }
+    }
 
     private inner class Outbound(next: WorkflowOutboundCallsInterceptor) : WorkflowOutboundCallsInterceptorBase(next) {
         private fun info() = Workflow.getInfo()
@@ -108,9 +132,11 @@ class Observer(private val run: SimulationRun) : WorkerInterceptorBase() {
         }
 
         override fun <R> sideEffect(resultClass: Class<R>, resultType: Type, func: Functions.Func<R>): R {
-            val chosen = run.sideEffectFor(info(), ++sideEffects)
+            val number = run.sideEffectNumber(info(), ++sideEffects)
+            val chosen = run.sideEffectFor(info(), number)
             return super.sideEffect(resultClass, resultType) {
-                if (chosen != null) run.decode(chosen.value, resultClass, resultType) else func.apply()
+                if (chosen != null) run.decode(chosen.value, resultClass, resultType)
+                else func.apply().also { run.sideEffectDrawn(info(), number, it) }
             }
         }
 

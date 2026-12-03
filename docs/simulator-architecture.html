@@ -204,7 +204,7 @@ li{margin-bottom:6px}
 
 <section class="band" id="loop"><div class="wrap">
   <h2>One answer, one re-run</h2>
-  <p>The engine keeps no state between answers. The page owns the scenario, a list of what you said in order, and posts all of it each time. That gives undo, rewind and editing an earlier answer for free, and one code path. Answers name what they answer (an activity type, the nth call of it, the attempt, the child's id), never event or run ids, which change on every run.</p>
+  <p>The engine keeps no state between answers. The page owns the scenario, a list of what you said in order, and posts all of it each time. That gives undo, rewind and editing an earlier answer for free, and one code path. Answers name what they answer (an activity type, the nth call of it, the attempt, the child's id), never event or run ids, which change on every run. For the same reason the SDK's own randomness (<code>Workflow.randomUUID</code>, <code>Workflow.newRandom</code>) is seeded from the workflow id and which run of it this is, not from the run id, so it draws the same at every step.</p>
   <ol class="route">
     <li data-n="1"><b>You answer</b>a value, a failure, a timeout, a signal, time passing</li>
     <li data-n="2"><b>Append</b>the page adds one action to the scenario and the address</li>
@@ -234,7 +234,7 @@ li{margin-bottom:6px}
         <tr><td>child workflow</td><td>run its code, or a value or failure for it as a whole</td></tr>
         <tr><td>Nexus operation</td><td>a value or a failure</td></tr>
         <tr><td>waiting</td><td>let time pass (to the next deadline or a duration), a signal, an update, a query, cancel, suggest continue-as-new</td></tr>
-        <tr><td>a decision</td><td><code>getVersion</code> and <code>sideEffect</code> values, looked up by key when the code asks</td></tr>
+        <tr><td>a decision</td><td><code>getVersion</code> and <code>sideEffect</code> values, looked up by key when the code asks; the page keeps what each side effect draws, so every later run records the same</td></tr>
         <tr><td>call <span class="tag">level 2</span></td><td>a status, headers and body for a downstream request, or a fault</td></tr>
       </tbody>
     </table>

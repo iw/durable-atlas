@@ -97,7 +97,7 @@ function setPlayIcon() { $('#i-play').hidden = playing; $('#i-pause').hidden = !
 
 /* ---------- events list ---------- */
 const EV_NAMES = {WorkflowTaskScheduled: 'Workflow task scheduled', WorkflowTaskStarted: 'Workflow task started', WorkflowTaskCompleted: 'Workflow task completed'};
-const humanType = t => EV_NAMES[t] || t.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^(\w)(.*)$/, (_, a, b) => a + b.toLowerCase());
+const humanType = t => EV_NAMES[t] || t.replace('Canceled', 'Cancelled').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^(\w)(.*)$/, (_, a, b) => a + b.toLowerCase());
 function subject(e) {
   const a = e.a;
   return a.activityType?.name || (a.markerName ? a.markerName + (a.markerName === 'LocalActivity' ? ' · ' + val(a.details?.type) : a.markerName === 'Version' ? ' · ' + val(a.details?.changeId) : '') : '') ||

@@ -194,3 +194,43 @@ object Converters {
         ),
     )
 }
+
+@WorkflowInterface
+interface Raffle {
+    @WorkflowMethod
+    fun draw(round: Int): String
+
+    @SignalMethod
+    fun next()
+}
+
+/** Draws a ticket at random, waits for [next], then continues as new once and draws another. */
+class RaffleImpl : Raffle {
+    private var next = false
+
+    override fun draw(round: Int): String {
+        val ticket = Workflow.sideEffect(String::class.java) { java.util.UUID.randomUUID().toString() }
+        Workflow.await { next }
+        if (round == 1) Workflow.continueAsNew(2)
+        return ticket
+    }
+
+    override fun next() {
+        next = true
+    }
+}
+
+@WorkflowInterface
+interface Lottery {
+    @WorkflowMethod
+    fun play(earlier: String): String
+}
+
+/** Draws with the SDK's own randomness, then continues as new once and draws again. */
+class LotteryImpl : Lottery {
+    override fun play(earlier: String): String {
+        val drawn = "${Workflow.randomUUID()} ${Workflow.newRandom().nextInt()}"
+        if (earlier.isEmpty()) Workflow.continueAsNew(drawn)
+        return "$earlier | $drawn"
+    }
+}
