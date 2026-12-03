@@ -1,8 +1,9 @@
 /* Durable Atlas · Step through. The page keeps a scenario in the simulator's own format: the
    workflow, its input, and the user's actions in order. Every answer or action is added to it and
    the whole scenario runs again on the server, which returns where the workflow stands: what it
-   asks now, every run's history, and where each action was applied. Rewind and Undo cut the
-   scenario and run it again. The scenario lives in the address (#s=…), so a reload restores it. */
+   asks now, every run's history, and where each action was applied. What a side effect draws is
+   added too, so that every later run records the same value. Rewind and Undo cut the scenario and
+   run it again. The scenario lives in the address (#s=…), so a reload restores it. */
 'use strict';
 
 const J = v => JSON.stringify(v, null, 2);
@@ -119,6 +120,11 @@ async function run() {
   $('#main').classList.add('busy');
   try {
     last = await api('run', scenario);
+    // Every run starts from scratch, so a side effect's function would draw again: keep what it drew.
+    if (last.drawn?.length && last.actionsUsed === scenario.actions.length) {
+      scenario = {...scenario, actions: [...scenario.actions, ...last.drawn]};
+      last = {...last, actionsUsed: scenario.actions.length};
+    }
   } catch (e) {
     failure = e;
   } finally {
@@ -135,7 +141,12 @@ function push(action, opts = {}) {
   run();
 }
 function rewind(i) { scenario = {...scenario, actions: scenario.actions.slice(0, i)}; run(); }
-function undo() { if (!scenario) return; if (!scenario.actions.length) { restart(); return; } rewind(scenario.actions.length - 1); }
+function undo() {
+  if (!scenario) return;
+  // The value a side effect drew goes with the action that led to it.
+  const i = scenario.actions.findLastIndex(a => !('sideEffect' in a));
+  if (i < 0) restart(); else rewind(i);
+}
 function restart() {
   if (scenario) draft = draftOf(scenario);
   scenario = null; last = null; failure = null; pinned = false; MAP = null; painted = {}; seen = new Set(); mapRun = null;
@@ -225,7 +236,7 @@ function actionLine(a, i, logs) {
   else if ('suggestContinueAsNew' in a) { k = 'timer'; title = a.suggestContinueAsNew ? 'The service suggests continue-as-new' : 'The service stops suggesting continue-as-new'; sum = 'from now on, every workflow task says so'; }
   else if ('child' in a) { k = 'child'; title = a.child; sum = `${a.id ? `<code>${esc(a.id)}</code> · ` : a.occurrence ? `child ${a.occurrence} · ` : ''}${a.run ? 'runs its own code' : 'answered as a whole: ' + replyText(a)}`; bad = !!a.failure; }
   else if ('version' in a) { k = 'decision'; title = `Version of ${a.version}`; sum = `records version ${esc(a.value)}`; }
-  else if ('sideEffect' in a) { k = 'decision'; title = `Side effect ${a.sideEffect}`; sum = `records <code>${esc(short(a.value, 60))}</code>`; }
+  else if ('sideEffect' in a) { k = 'decision'; title = `Side effect ${a.sideEffect}`; sum = `records <code>${esc(short(a.value, 60))}</code> on every step from here; rewind it to draw again`; }
   else if ('respond' in a) {
     const r = respondOf(a), status = a.status ?? 200;
     k = 'call'; title = r.type;

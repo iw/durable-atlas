@@ -8,7 +8,9 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -185,6 +187,53 @@ class SimulatorTest {
     fun `finds a data converter by name`() {
         val found = staticCall("io.github.iw.durableatlas.simulator.Converters.parcels", javaClass.classLoader)()
         assertSame(Converters.parcels, found)
+    }
+
+    private fun RunResult.sideEffects(): List<String> = histories.flatMap { (_, history) ->
+        history.events.filter { it.hasMarkerRecordedEventAttributes() && it.markerRecordedEventAttributes.markerName == "SideEffect" }
+            .map { Payloads.json(it.markerRecordedEventAttributes.detailsMap.getValue("data")).single().asText() }
+    }
+
+    @Test
+    fun `reports what a side effect drew, which a later run records again, numbered on through continue-as-new`() {
+        val raffle = simulator(RaffleImpl::class.java)
+        val next = """{"signal": "next"}"""
+
+        val first = raffle.run(scenario("Raffle", "1"))
+        assertEquals(RunResult.Status.WAITING, first.status)
+        val one = first.drawn.single()
+        assertEquals(Action.SideEffect(1, one.value, RunSelector(workflowId = "Raffle-1")), one)
+        val ticketOne = one.value!!.asText()
+        assertEquals(listOf(ticketOne), first.sideEffects())
+        assertEquals(one.toJson(), first.toJson().get("drawn").single())
+        assertNotEquals(one.value, raffle.run(scenario("Raffle", "1")).drawn.single().value, "a run that keeps nothing draws again")
+
+        val second = raffle.run(scenario("Raffle", "1", one.toJson().toString(), next))
+        assertEquals(RunResult.Status.WAITING, second.status)
+        val two = second.drawn.single()
+        assertEquals(2, two.occurrence, "the second run's side effect follows the first run's")
+        val ticketTwo = two.value!!.asText()
+        assertEquals(listOf(ticketOne, ticketTwo), second.sideEffects())
+
+        val ended = raffle.run(scenario("Raffle", "1", one.toJson().toString(), next, two.toJson().toString(), next))
+        assertEquals(RunResult.Status.ENDED, ended.status)
+        assertTrue(ended.drawn.isEmpty())
+        assertEquals(listOf(ticketOne, ticketTwo), ended.sideEffects())
+        assertEquals(two.value.toString(), ended.result())
+        assertNull(ended.toJson().get("drawn"))
+    }
+
+    @Test
+    fun `the SDK's own randomness draws the same in every run of a scenario, and anew in each run of a workflow id`() {
+        val lottery = simulator(LotteryImpl::class.java)
+        val results = List(2) {
+            val ended = lottery.run(scenario("Lottery", "\"\""))
+            assertEquals(RunResult.Status.ENDED, ended.status, ended.toJson().toString())
+            ended.result()
+        }
+        assertEquals(results[0], results[1])
+        val (first, second) = Payloads.json.readTree(results[0]).asText().split(" | ")
+        assertNotEquals(first, second)
     }
 
     @Test

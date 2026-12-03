@@ -55,6 +55,11 @@ class RunResult(
      * is what the workflow did after the first of the two actions.
      */
     val progress: List<Map<Pair<String, String>, Int>> = emptyList(),
+    /**
+     * The side effects whose own function ran, as the decisions that have a later run record the same
+     * values: a scenario that adds them plays the same way again, however the function draws.
+     */
+    val drawn: List<Action.SideEffect> = emptyList(),
     var restarts: Int = 0,
 ) {
     /**
@@ -97,6 +102,7 @@ class RunResult(
             }
         }
         if (log.isNotEmpty()) node.putArray("log").addAll(log)
+        if (drawn.isNotEmpty()) node.putArray("drawn").also { list -> drawn.forEach { list.add(it.toJson()) } }
         node.putObject("timings").also { t -> timings.forEach { (k, v) -> t.put("${k}Ms", v) } }
         if (restarts > 0) node.put("restarts", restarts)
     }

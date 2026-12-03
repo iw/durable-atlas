@@ -246,7 +246,7 @@ function walk(evs, G, wf) {
       }
       case 'ChildWorkflowExecutionFailed': case 'ChildWorkflowExecutionTimedOut': case 'ChildWorkflowExecutionTerminated': case 'ChildWorkflowExecutionCanceled': case 'StartChildWorkflowExecutionFailed': {
         const id = S.sched[a.initiatedEventId]; node = id; set(id, e.type.endsWith('Canceled') ? 'cancel' : 'fail'); evFlag[e.id] = 'f';
-        cap = `Child ${B(a.workflowExecution?.workflowId || a.workflowId)} ${e.type.replace(/^(Start)?ChildWorkflowExecution/, '').replace(/([A-Z])/g, ' $1').trim().toLowerCase()}`; sub = failMsg(a.failure) || a.cause || ''; kind = 'bad'; tone = 'bad'; fx.focus = id; break;
+        cap = `Child ${B(a.workflowExecution?.workflowId || a.workflowId)} ${e.type.replace(/^(Start)?ChildWorkflowExecution/, '').replace('Canceled', 'Cancelled').replace(/([A-Z])/g, ' $1').trim().toLowerCase()}`; sub = failMsg(a.failure) || a.cause || ''; kind = 'bad'; tone = 'bad'; fx.focus = id; break;
       }
       case 'SignalExternalWorkflowExecutionInitiated': {
         const n = pick(n => n.kind === 'signalExternal' && (nm(n.id) === a.signalName || nm(n.id).endsWith('.' + a.signalName))) || pick(n => n.kind === 'signalExternal');
@@ -261,7 +261,7 @@ function walk(evs, G, wf) {
         cap = `Nexus operation ${B(op)} called through endpoint ${B(a.endpoint)}`; sub = 'input ' + short(val(a.input)); kind = 'act'; break;
       }
       case 'NexusOperationCompleted': { const id = S.sched[a.scheduledEventId]; node = id; set(id, 'done'); cap = `Nexus operation ${B(nm(id))} completed`; sub = '→ ' + short(val(a.result)); kind = 'ok'; fx.focus = id; break; }
-      case 'NexusOperationFailed': case 'NexusOperationTimedOut': case 'NexusOperationCanceled': { const id = S.sched[a.scheduledEventId]; node = id; set(id, e.type.endsWith('Canceled') ? 'cancel' : 'fail'); evFlag[e.id] = 'f'; cap = `Nexus operation ${B(nm(id))} ${e.type.replace('NexusOperation', '').replace('TimedOut', 'timed out').toLowerCase()}`; sub = failMsg(a.failure); kind = 'bad'; tone = 'bad'; fx.focus = id; break; }
+      case 'NexusOperationFailed': case 'NexusOperationTimedOut': case 'NexusOperationCanceled': { const id = S.sched[a.scheduledEventId]; node = id; set(id, e.type.endsWith('Canceled') ? 'cancel' : 'fail'); evFlag[e.id] = 'f'; cap = `Nexus operation ${B(nm(id))} ${e.type.replace('NexusOperation', '').replace('TimedOut', 'timed out').replace('Canceled', 'cancelled').toLowerCase()}`; sub = failMsg(a.failure); kind = 'bad'; tone = 'bad'; fx.focus = id; break; }
       case 'WorkflowExecutionCompleted': {
         const n = pick(n => n.kind === 'end' && !n.parent); if (n) { go(n.id, 'done', fx); st(n.id).flash = 1; node = n.id; }
         S.status = 'completed'; cap = `${B(wf)} completed`; sub = '→ ' + short(val(a.result), 220); kind = 'ok'; tone = 'ok'; break;
@@ -279,7 +279,7 @@ function walk(evs, G, wf) {
       case 'WorkflowExecutionTimedOut': case 'WorkflowExecutionTerminated': case 'WorkflowExecutionCanceled': {
         for (const s of Object.values(S.node)) if (s.st === 'run') s.st = 'cancel';
         S.status = e.type.replace('WorkflowExecution', '').toLowerCase(); evFlag[e.id] = 'f';
-        cap = `${B(wf)} was ${S.status === 'timedout' ? 'timed out' : S.status}`; sub = a.reason || ''; kind = 'bad'; tone = 'bad'; break;
+        cap = `${B(wf)} was ${{timedout: 'timed out', canceled: 'cancelled'}[S.status] || S.status}`; sub = a.reason || ''; kind = 'bad'; tone = 'bad'; break;
       }
       case 'WorkflowExecutionCancelRequested': cap = `Someone asked ${B(wf)} to cancel`; sub = a.cause || ''; kind = 'wait'; break;
       default: break;
