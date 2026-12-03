@@ -9,7 +9,7 @@ everything else it fetches itself.
   and the tool runs on any JDK from 17 on. It is built and tested on JDK 17 and JDK 25.
 - **git**, on the `PATH`. The tool reads the repositories it analyses through git, and the
   tests make repositories of their own.
-- **Gradle and Kotlin do not have to be installed.** `./gradlew` downloads Gradle 9.9.1 on
+- **Gradle and Kotlin do not have to be installed.** `./gradlew` downloads Gradle 9.9.2 on
   first use, and the build fetches the Kotlin 2.4.21 compiler itself.
 - **Network access when building.** Dependencies come from Maven Central, the Gradle Plugin
   Portal and two JetBrains repositories that host the Kotlin Analysis API
@@ -96,10 +96,10 @@ java -version
 
 Not needed for building: use `./gradlew`. If you want Gradle on your path:
 
-- SDKMAN!: `sdk install gradle 9.9.1`
+- SDKMAN!: `sdk install gradle 9.9.2`
 - Homebrew: `brew install gradle`
 - By hand: download
-  [gradle-9.9.1-bin.zip](https://services.gradle.org/distributions/gradle-9.9.1-bin.zip),
+  [gradle-9.9.2-bin.zip](https://services.gradle.org/distributions/gradle-9.9.2-bin.zip),
   unpack it, and add its `bin` directory to `PATH`. Other versions are listed on
   [gradle.org](https://gradle.org/releases/).
 

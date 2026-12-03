@@ -219,7 +219,7 @@ Its KDoc, in `ServerFetchOverlayTest`, says what the server has to hold.
 - A JDK, 17 or later. The tool is built and tested on JDK 17 and JDK 25; its class files
   are made for Java 17.
 - git.
-- Network access for the first build, which fetches Gradle 9.9.1, Kotlin 2.4.21, the Kotlin
+- Network access for the first build, which fetches Gradle 9.9.2, Kotlin 2.4.21, the Kotlin
   Analysis API and the Temporal Java SDK 1.41.1 with the other dependencies.
   [docs/install.md](docs/install.md) says how to build from a repository manager instead.
 
