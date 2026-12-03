@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Durable Atlas simulator architecture</title>
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--ink:#ffffff;--sky:#8fd3ff;--pink:#ff5c8a;--soft:#c9dcef;--line:rgba(143,211,255,.28);--panel:#0f2f52;--panel2:#123a64}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:300;font-size:clamp(34px,5vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font-weight:600;font-size:24px;line-height:1.2;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 12px;max-width:68ch;color:var(--soft)}
+p b,li b{color:var(--ink);font-weight:600}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--sky);overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin:8px 0 14px}
+pre code{white-space:pre;overflow-wrap:normal}
+.lead{font-size:18px;color:var(--ink);max-width:72ch}
+.top{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px;align-items:end}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.figs div{background:var(--bg);padding:12px 14px}
+.figs b{display:block;font-size:26px;font-weight:300;letter-spacing:-.01em;white-space:nowrap}
+.figs span{font-size:13px;color:var(--soft)}
+.plate{overflow-x:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:#0b2a49}
+.plate svg{display:block;min-width:1040px;width:100%;max-width:1240px;height:auto;margin:0 auto}
+svg text{fill:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px}
+svg .sm{font-size:12px;fill:var(--soft)}
+svg .hd{font-size:14px;font-weight:600}
+svg .st{font-size:13px;font-weight:600;fill:var(--sky)}
+svg .lb{font-size:12px;fill:var(--sky)}
+svg .lp{font-size:12px;fill:var(--pink);font-weight:600}
+svg .bx{fill:var(--panel);stroke:var(--sky);stroke-width:1}
+svg .bx2{fill:var(--panel2);stroke:var(--line);stroke-width:1}
+svg .strip{fill:none;stroke:var(--line);stroke-dasharray:2 4}
+svg .ar{stroke:var(--sky);stroke-width:1.4;fill:none}
+svg .ap{stroke:var(--pink);stroke-width:2.2;fill:none}
+svg .dash{stroke-dasharray:6 5}
+figcaption{font-size:14px;color:var(--soft);padding:10px max(5vw,16px) 0;max-width:1240px;margin:0 auto}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
+.route{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;position:relative}
+.route::before{content:"";position:absolute;left:14px;right:14px;top:14px;height:3px;background:var(--pink)}
+.route li{position:relative;padding-top:40px;font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+.route li::before{content:attr(data-n);position:absolute;top:0;left:0;width:30px;height:30px;border-radius:50%;background:var(--bg);border:3px solid var(--pink);color:var(--ink);font-weight:700;font-size:13px;display:grid;place-items:center}
+.route b{display:block;color:var(--ink);font-size:15px;margin-bottom:2px}
+.cp{display:flex;height:56px;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:14px 0 6px}
+.cp div{padding:8px 10px;font-size:13px;line-height:1.25;display:flex;align-items:center}
+.cp .a{flex:6;background:var(--panel2)}.cp .b{flex:2;background:#1b4f80}.cp .c{flex:3;background:#4a2440;border-left:3px solid var(--pink)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--sky);font-size:14px}
+td:first-child{white-space:nowrap}
+ul{margin:0 0 12px;padding-left:20px;color:var(--soft)}
+li{margin-bottom:6px}
+.tag{display:inline-block;font-size:13px;color:var(--bg);background:var(--pink);border-radius:3px;padding:1px 7px;font-weight:700;vertical-align:middle}
+.nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:16px;font-size:14px}
+.nav a{color:var(--sky);text-decoration:none;border-bottom:1px solid var(--line)}
+.nav a:hover{border-color:var(--sky)}
+@media(max-width:900px){.top,.two{grid-template-columns:minmax(0,1fr)}.route{grid-template-columns:minmax(0,1fr)}.route::before{left:13px;right:auto;top:14px;bottom:14px;width:3px;height:auto}.route li{padding:0 0 4px 44px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--sky)}.cp{height:auto;flex-direction:column}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band"><div class="wrap top">
+  <div>
+    <h1>How the simulator works</h1>
+    <p class="lead">One engine runs your workflow's real code on Temporal's in-memory server, from scratch, after every answer you give. It stops at the first thing the code needs from outside and asks you. A local server hands those questions and every run's history to two pages: one to step through, one to replay the history on the Atlas diagram.</p>
+    <nav class="nav" aria-label="Sections"><a href="#loop">One answer, one re-run</a><a href="#run">Inside one run</a><a href="#time">Time</a><a href="#load">Loading your code</a><a href="#server">The server</a><a href="#l2">Level 2</a><a href="#parts">The parts</a></nav>
+  </div>
+  <div class="figs" aria-label="Measured on the demo, JDK 25">
+    <div><b>3–7 ms</b><span>to make a fresh test server, warm</span></div>
+    <div><b>20–150 ms</b><span>one answer's re-run on the demo</span></div>
+    <div><b>0.26–0.29 s</b><span>re-run after 200 answers</span></div>
+    <div><b>1.1 s</b><span>re-run after 800 answers</span></div>
+  </div>
+</div></header>
+
+<figure style="margin:0">
+<div class="plate">
+<svg viewBox="0 0 1120 650" role="img" aria-label="Three strips: the browser's two pages call a local server inside the simulator JVM; its engine runs your real workflow code on a fresh in-memory Temporal server per answer and returns questions and histories.">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8fd3ff"/></marker>
+    <marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff5c8a"/></marker>
+  </defs>
+  <!-- strip labels -->
+  <rect class="strip" x="12" y="14" width="1096" height="132" rx="6"/>
+  <rect class="strip" x="12" y="160" width="1096" height="322" rx="6"/>
+  <rect class="strip" x="12" y="496" width="1096" height="140" rx="6"/>
+  <text class="st" x="28" y="42">Your browser</text>
+  <text class="sm" x="28" y="60">pages served by</text><text class="sm" x="28" y="76">the simulator</text>
+  <text class="st" x="28" y="188">Simulator JVM</text>
+  <text class="sm" x="28" y="206">started by the init</text><text class="sm" x="28" y="222">script inside your</text><text class="sm" x="28" y="238">own Gradle build</text>
+  <text class="st" x="28" y="524">Your code</text><text class="st" x="28" y="542">and files</text>
+
+  <!-- strip A: pages -->
+  <rect class="bx" x="200" y="34" width="230" height="92" rx="5"/>
+  <text class="hd" x="214" y="58">Step through</text>
+  <text class="sm" x="214" y="78">index.html + stepper.js</text>
+  <text class="sm" x="214" y="96">a card per question; the scenario</text>
+  <text class="sm" x="214" y="112">kept in the address</text>
+  <rect class="bx" x="450" y="34" width="230" height="92" rx="5"/>
+  <text class="hd" x="464" y="58">Replay</text>
+  <text class="sm" x="464" y="78">replay.html + replay.js</text>
+  <text class="sm" x="464" y="96">plays a run's history on its</text>
+  <text class="sm" x="464" y="112">diagram, event by event</text>
+  <rect class="bx2" x="760" y="34" width="330" height="92" rx="5"/>
+  <text class="hd" x="774" y="58">core.js, shared</text>
+  <text class="sm" x="774" y="78">walks a Temporal history onto the</text>
+  <text class="sm" x="774" y="96">diagram's nodes and edges; draws and</text>
+  <text class="sm" x="774" y="112">animates each step's reveal</text>
+  <path class="ar" d="M680 80H758" marker-end="url(#a)"/>
+
+  <!-- strip B: server, api, engine -->
+  <rect class="bx" x="200" y="186" width="380" height="96" rx="5"/>
+  <text class="hd" x="214" y="210">Local server</text>
+  <text class="sm" x="214" y="230">127.0.0.1:7277 only · token in the printed address</text>
+  <text class="sm" x="214" y="248">becomes a cookie · Host and Origin checked</text>
+  <text class="sm" x="214" y="266">JSON only · one run at a time</text>
+  <rect class="bx" x="200" y="300" width="380" height="162" rx="5"/>
+  <text class="hd" x="214" y="324">API</text>
+  <text class="sm" x="214" y="344">session: workflow types, signals, updates,</text>
+  <text class="sm" x="214" y="362">queries, found by reflection</text>
+  <text class="sm" x="214" y="382">answer forms from your classes, through</text>
+  <text class="sm" x="214" y="400">your data converter's ObjectMapper</text>
+  <text class="sm" x="214" y="420">results kept (latest 256) · diagrams by</text>
+  <text class="sm" x="214" y="438">workflow type · saved scenarios</text>
+  <path class="ar" d="M390 282V298" marker-end="url(#a)"/>
+
+  <rect class="bx" x="640" y="186" width="450" height="276" rx="5"/>
+  <text class="hd" x="654" y="210">Engine · Simulator.run(scenario)</text>
+  <text class="sm" x="654" y="228">a new run for every request; nothing kept between runs</text>
+  <rect class="bx2" x="654" y="242" width="205" height="62" rx="4"/>
+  <text x="666" y="264">Fresh test server</text>
+  <text class="sm" x="666" y="282">TestWorkflowEnvironment,</text>
+  <text class="sm" x="666" y="297">in memory, per run</text>
+  <rect class="bx2" x="871" y="242" width="205" height="62" rx="4"/>
+  <text x="883" y="264">Clock held still</text>
+  <text class="sm" x="883" y="282">moves only when an action</text>
+  <text class="sm" x="883" y="297">or a backoff moves it</text>
+  <rect class="bx2" x="654" y="314" width="205" height="62" rx="4"/>
+  <text x="666" y="336">Workers + interceptors</text>
+  <text class="sm" x="666" y="354">see awaits, decisions and</text>
+  <text class="sm" x="666" y="369">task queues as they happen</text>
+  <rect class="bx2" x="871" y="314" width="205" height="62" rx="4"/>
+  <text x="883" y="336">Stand-ins</text>
+  <text class="sm" x="883" y="354">one for every activity; children,</text>
+  <text class="sm" x="883" y="369">signalled workflows, Nexus</text>
+  <rect class="bx2" x="654" y="386" width="422" height="62" rx="4"/>
+  <text x="666" y="408">Settle, then ask</text>
+  <text class="sm" x="666" y="426">read every history after each step; when nothing is under way, the open</text>
+  <text class="sm" x="666" y="441">questions are what the stand-ins hold, or "waiting" with its deadlines</text>
+
+  <!-- the re-run path -->
+  <path class="ap" d="M290 126V184" marker-end="url(#p)"/>
+  <text class="lp" x="298" y="156">POST /api/run</text>
+  <text class="lp" x="298" y="171">whole scenario</text>
+  <path class="ap" d="M580 380H638" marker-end="url(#p)"/>
+  <text class="lp" x="586" y="372">run()</text>
+  <path class="ap" d="M638 420H582" marker-end="url(#p)"/>
+  <text class="lp" x="586" y="438">result</text>
+  <path class="ap" d="M400 184V128" marker-end="url(#p)"/>
+  <text class="lp" x="408" y="156">questions + every</text>
+  <text class="lp" x="408" y="171">run's history</text>
+  <path class="ar" d="M540 184V128" marker-end="url(#a)"/>
+  <text class="lb" x="548" y="164">GET results, diagrams</text>
+
+  <!-- strip C -->
+  <rect class="bx" x="200" y="520" width="180" height="96" rx="5"/>
+  <text class="hd" x="214" y="544">Atlas diagrams</text>
+  <text class="sm" x="214" y="564">SVG with the layout in</text>
+  <text class="sm" x="214" y="582">its metadata, one per</text>
+  <text class="sm" x="214" y="600">workflow type</text>
+  <rect class="bx" x="400" y="520" width="180" height="96" rx="5"/>
+  <text class="hd" x="414" y="544">Saved scenarios</text>
+  <text class="sm" x="414" y="564">input and actions,</text>
+  <text class="sm" x="414" y="582">keyed by names and</text>
+  <text class="sm" x="414" y="600">counts</text>
+  <rect class="bx" x="640" y="520" width="230" height="96" rx="5"/>
+  <text class="hd" x="654" y="544">Workflow implementations</text>
+  <text class="sm" x="654" y="564">your real code, from the</text>
+  <text class="sm" x="654" y="582">module's classes; your data</text>
+  <text class="sm" x="654" y="600">converter decodes answers</text>
+  <rect class="bx" x="890" y="520" width="200" height="96" rx="5"/>
+  <text class="hd" x="904" y="544">Histories out</text>
+  <text class="sm" x="904" y="564">Temporal JSON, every run;</text>
+  <text class="sm" x="904" y="582">read by the replay page</text>
+  <text class="sm" x="904" y="600">and durable-atlas overlay</text>
+  <path class="ar" d="M290 518V464" marker-end="url(#a)"/>
+  <text class="lb" x="298" y="494">read</text>
+  <path class="ar" d="M490 518V464" marker-end="url(#a)"/>
+  <text class="lb" x="498" y="494">read</text>
+  <path class="ar" d="M755 464V518" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="lb" x="763" y="494">runs it, for real</text>
+  <path class="ar" d="M990 464V518" marker-end="url(#a)"/>
+  <text class="lb" x="998" y="494">fetchHistory</text>
+</svg>
+</div>
+<figcaption>The plate. Pink is the path every answer takes: the page sends the whole scenario, the engine re-runs it on a new in-memory server and sends back the open questions and every run's history. At level 1 every activity is answered as a whole; at level 2, in a Quarkus application, activities run their own code (below).</figcaption>
+</figure>
+
+<section class="band" id="loop"><div class="wrap">
+  <h2>One answer, one re-run</h2>
+  <p>The engine keeps no state between answers. The page owns the scenario, a list of what you said in order, and posts all of it each time. That gives undo, rewind and editing an earlier answer for free, and one code path. Answers name what they answer (an activity type, the nth call of it, the attempt, the child's id), never event or run ids, which change on every run.</p>
+  <ol class="route">
+    <li data-n="1"><b>You answer</b>a value, a failure, a timeout, a signal, time passing</li>
+    <li data-n="2"><b>Append</b>the page adds one action to the scenario and the address</li>
+    <li data-n="3"><b>Post</b>POST /api/run with the whole scenario; one run at a time</li>
+    <li data-n="4"><b>New server</b>a fresh in-memory test server with its workers, 3–7 ms</li>
+    <li data-n="5"><b>Replay the answers</b>each action applied once the workflow has settled</li>
+    <li data-n="6"><b>Stop and ask</b>at the first question no action answers; every history fetched</li>
+    <li data-n="7"><b>Draw</b>the next card, and each history walked onto its diagram</li>
+  </ol>
+  <p style="margin-top:18px">If an earlier answer no longer fits after an edit, the run stops as <b>mismatch</b> with the questions actually open; if the workflow ends with answers left over, <b>ended-early</b>. The environment closes on a background thread, because the SDK checks every 250 ms whether its workers stopped.</p>
+</div></section>
+
+<section class="band" id="run" style="background:#0b2a49"><div class="wrap two">
+  <div>
+    <h2>Inside one run</h2>
+    <p><b>Every activity has one stand-in.</b> A single <code>DynamicActivity</code> is registered on every worker. A regular activity is held open and completed later by its task token; a local activity's thread waits on a future. Your answer goes in as a JSON payload that your workflow's own data converter decodes, so the engine never needs your types.</p>
+    <p><b>Retries happen on the server, as for a real worker.</b> The backoff is skipped, since nobody is waiting. A local activity the SDK gives one attempt (no schedule-to-close timeout and no maximum of attempts) is shown as having no retries.</p>
+    <p><b>Children run as code by default</b>, or are answered as a whole. A workflow your code signals gets a stand-in that accepts the signal, or can be made missing. Nexus has no dynamic handler, so one is generated and compiled at run time for each service it meets.</p>
+    <p><b>Settling</b> is read from the histories: something is still under way while a workflow task, an unheld activity, a child start, a signal or a due timer is pending. A gRPC interceptor on the workers' calls wakes the check. A run that never settles ends as <b>stuck</b>, with the cause.</p>
+  </div>
+  <div>
+    <h2>What it asks, what you answer</h2>
+    <table class="stack">
+      <thead><tr><th>Question</th><th>Answers</th></tr></thead>
+      <tbody>
+        <tr><td>activity, local activity</td><td>a value, a failure (non-retryable or not), a timeout, cancelled once asked; the same for every later attempt</td></tr>
+        <tr><td>child workflow</td><td>run its code, or a value or failure for it as a whole</td></tr>
+        <tr><td>Nexus operation</td><td>a value or a failure</td></tr>
+        <tr><td>waiting</td><td>let time pass (to the next deadline or a duration), a signal, an update, a query, cancel, suggest continue-as-new</td></tr>
+        <tr><td>a decision</td><td><code>getVersion</code> and <code>sideEffect</code> values, looked up by key when the code asks</td></tr>
+        <tr><td>call <span class="tag">level 2</span></td><td>a status, headers and body for a downstream request, or a fault</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div></section>
+
+<section class="band" id="time"><div class="wrap two">
+  <div>
+    <h2>Time stands still until you move it</h2>
+    <p>The test server's timer normally runs with the wall clock whenever anything is in progress, which in a simulation is always. The engine swaps the timer's clock for one that stands still at the scenario's start time, and moves it only when you let time pass, or over a retry backoff or a timeout you chose. Timers fire in order, so a 14-day wait is one step and the same run gives the same event times every time.</p>
+  </div>
+  <div>
+    <h2>The cost</h2>
+    <p>This reaches into private fields of the test server by reflection. They have been unchanged from SDK 1.22 to 1.41.1, but JDK 26 and later warn about writing final fields and will refuse it later. If the reflection fails, the run goes on with the wall clock and says so. A public way to hold the test server's clock would remove the main fragility.</p>
+  </div>
+</div></section>
+
+<section class="band" id="load" style="background:#0b2a49"><div class="wrap">
+  <h2>Loading your code</h2>
+  <p>An init script adds two tasks to every Java project of your build, without touching your files. <code>simulate</code> runs the simulator on this class path, built so that your versions win:</p>
+  <div class="cp" role="img" aria-label="The class path: your module's runtime class path first, then temporal-testing at your SDK's version, then only the simulator's jars that are not already there.">
+    <div class="a">your module's runtime class path: workflows, SDK, data converter, libraries</div>
+    <div class="b">temporal-testing at your SDK's version</div>
+    <div class="c">simulator jars you don't already have</div>
+  </div>
+  <p>It resolves through your build's own repositories and works with the configuration cache on. Where Gradle can't run it, <code>simulatorClasspath</code> writes an argument file for plain Java.</p>
+<pre><code>gradle -p demo --init-script simulate.init.gradle -Pdurable-atlas.simulatorLib=&lt;lib&gt; \
+  :orders:simulate --args="serve --diagrams &lt;dir&gt; --scenarios &lt;dir&gt;"
+
+java @demo/orders/build/simulator/classpath.args io.github.iw.durableatlas.simulator.MainKt serve …</code></pre>
+  <p>Workflows are found among the module's own classes and made with their no-argument constructor, or a factory you name. Checked with SDK 1.30 to 1.41.1 and Kotlin 1.8 or later, on JDK 25 and 17.</p>
+  <p>In a Quarkus module <code>simulate</code> is a test task instead, for level 2. It adds Quarkus's JUnit support, <code>temporal-testing</code> and, where the module uses it, the Quarkiverse Temporal extension's test support to the module's test class path, generates one <code>@QuarkusTest</code> that starts the session once the application is up, and loads the simulator as a Java agent. Settings are <code>-Pdurable-atlas.&lt;name&gt;</code> properties, read when the task runs.</p>
+<pre><code>gradle --init-script simulate.init.gradle :orders-worker:simulate -Pdurable-atlas.ir=atlas</code></pre>
+</div></section>
+
+<section class="band" id="server"><div class="wrap two">
+  <div>
+    <h2>The server only answers you</h2>
+    <ul>
+      <li>It listens on <code>127.0.0.1</code> only.</li>
+      <li>The printed address carries a random token, exchanged for a same-site cookie; scripts send it as a bearer token.</li>
+      <li>A request naming another host, coming from another origin or site, or posting anything but JSON is refused, so no other page in your browser can make it run code.</li>
+      <li>Runs go one at a time; results are capped at the latest 256 and 64 MiB.</li>
+      <li>Histories carry the identity <code>simulator</code>, never the machine's name.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>The API</h2>
+<pre><code>GET  /api/session
+GET  /api/scenarios/&lt;name&gt;
+POST /api/run
+GET  /api/results
+GET  /api/results/&lt;id&gt;
+GET  /api/results/&lt;id&gt;/scenario
+GET  /api/results/&lt;id&gt;/histories/&lt;run&gt;.json
+GET  /api/diagrams
+GET  /api/diagrams/&lt;type&gt;.svg
+POST /api/stop</code></pre>
+    <p>Any client that speaks JSON can drive it; the two pages are one such client.</p>
+  </div>
+</div></section>
+
+<section class="band" id="l2" style="background:#0b2a49"><div class="wrap">
+  <h2>Level 2: activities run their own code</h2>
+  <p>In a Quarkus application the simulator boots the app once, in Quarkus test mode, and takes the real activity beans. Each downstream call the activity's code makes is caught on its way out and becomes a question; your status and body go back to the activity, whose own code turns them into its result or its failure. Anything that cannot be caught is denied, and that activity is answered as a whole instead.</p>
+</div>
+<figure style="margin:18px 0 0">
+<div class="plate">
+<svg viewBox="0 0 1120 350" role="img" aria-label="Level 2: an activity's real code sends a request; configuration keys point it at a loopback listener, other plain http goes through a proxy listener; both become a call question you answer with a status and body. JDBC, https tunnels and raw sockets are denied and the activity is answered as a whole.">
+  <defs>
+    <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8fd3ff"/></marker>
+    <marker id="p2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff5c8a"/></marker>
+  </defs>
+  <rect class="bx" x="20" y="90" width="210" height="110" rx="5"/>
+  <text class="hd" x="34" y="116">Real activity bean</text>
+  <text class="sm" x="34" y="136">its own code, config,</text>
+  <text class="sm" x="34" y="152">ObjectMapper, HttpClient;</text>
+  <text class="sm" x="34" y="168">one attempt at a time,</text>
+  <text class="sm" x="34" y="184">beans reset every run</text>
+  <rect class="bx" x="330" y="24" width="250" height="70" rx="5"/>
+  <text class="hd" x="344" y="50">Config keys from the IR</text>
+  <text class="sm" x="344" y="70">pointed at a loopback listener,</text>
+  <text class="sm" x="344" y="86">path kept (https keys too)</text>
+  <rect class="bx" x="330" y="116" width="250" height="70" rx="5"/>
+  <text class="hd" x="344" y="142">Proxy listener</text>
+  <text class="sm" x="344" y="162">every other plain-http request,</text>
+  <text class="sm" x="344" y="178">through the default ProxySelector</text>
+  <rect class="bx" x="330" y="208" width="250" height="70" rx="5"/>
+  <text class="hd" x="344" y="234">Denied</text>
+  <text class="sm" x="344" y="254">JDBC, https tunnels, raw sockets,</text>
+  <text class="sm" x="344" y="270">unknown names (guard on JDK 24+)</text>
+  <rect class="bx" x="680" y="60" width="230" height="92" rx="5"/>
+  <text class="hd" x="694" y="86">Call question</text>
+  <text class="sm" x="694" y="106">method, URL, body; matched to</text>
+  <text class="sm" x="694" y="122">the IR request and its model,</text>
+  <text class="sm" x="694" y="138">which builds the answer form</text>
+  <rect class="bx" x="680" y="196" width="230" height="70" rx="5"/>
+  <text class="hd" x="694" y="222">Answer the activity</text>
+  <text class="sm" x="694" y="242">as a whole, as at level 1</text>
+  <rect class="bx" x="960" y="60" width="140" height="92" rx="5"/>
+  <text class="hd" x="974" y="86">You</text>
+  <text class="sm" x="974" y="106">201 + body,</text>
+  <text class="sm" x="974" y="122">402, 503,</text>
+  <text class="sm" x="974" y="138">a timeout</text>
+  <path class="ar" d="M230 125L328 62" marker-end="url(#a2)"/>
+  <path class="ar" d="M230 145H328" marker-end="url(#a2)"/>
+  <path class="ar" d="M230 168L328 240" marker-end="url(#a2)"/>
+  <path class="ar" d="M580 60L678 96" marker-end="url(#a2)"/>
+  <path class="ar" d="M580 150L678 118" marker-end="url(#a2)"/>
+  <path class="ar" d="M580 243H678" marker-end="url(#a2)"/>
+  <path class="ap" d="M910 106H958" marker-end="url(#p2)"/>
+  <path class="ap" d="M1030 152V310H125V202" marker-end="url(#p2)"/>
+  <text class="lp" x="330" y="334">your response goes back to the activity, whose own code makes its result or failure</text>
+</svg>
+</div>
+<figcaption>Every run replays the extension's worker registrations on its fresh server, so the application's own workers run its workflows, on the task queues they poll; the start form fills in that queue. Contextual beans are made anew before each run. Attempts with code go through one at a time, so each request belongs to the attempt in progress, and a run stops at the first call nobody has answered.</figcaption>
+</figure>
+</section>
+
+<section class="band" id="parts"><div class="wrap">
+  <h2>The parts, file by file</h2>
+  <div class="scroll">
+  <table class="stack">
+    <thead><tr><th>File</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>Simulator.kt</code></td><td>The API: <code>run(scenario)</code> returns the status, the open questions, the time, every run's history, a log</td></tr>
+      <tr><td><code>SimulationRun.kt</code></td><td>One run: the environment, settling, delivering actions, questions, moving time</td></tr>
+      <tr><td><code>Scenario.kt</code>, <code>Questions.kt</code>, <code>Payloads.kt</code></td><td>The scenario format, the questions, JSON to payloads and back</td></tr>
+      <tr><td><code>StandInActivity.kt</code></td><td>The one activity that answers for every activity type</td></tr>
+      <tr><td><code>WorkflowStandIns.kt</code></td><td>Making your workflows; children answered as a whole; the stand-in for signalled workflows</td></tr>
+      <tr><td><code>NexusStandIns.kt</code></td><td>Nexus handlers generated and compiled at run time</td></tr>
+      <tr><td><code>Observer.kt</code></td><td>Worker interceptor: awaits, version and side-effect decisions, task queues to learn</td></tr>
+      <tr><td><code>ServiceClock.kt</code></td><td>Holds the test server's clock still</td></tr>
+      <tr><td><code>Inspection.kt</code>, <code>HistorySignature.kt</code></td><td>Reading histories; comparing two the way the demo's tests do</td></tr>
+      <tr><td><code>SimulatorServer.kt</code></td><td>HTTP on loopback, the token, the checks, the pages</td></tr>
+      <tr><td><code>SimulatorApi.kt</code>, <code>ResultStore.kt</code></td><td>Session, runs one at a time, kept results</td></tr>
+      <tr><td><code>Catalog.kt</code>, <code>Skeletons.kt</code></td><td>Workflow types and handlers by reflection; answer forms from your classes</td></tr>
+      <tr><td><code>Diagrams.kt</code></td><td>Finds each workflow type's Atlas diagram by its metadata</td></tr>
+      <tr><td><code>Level2.kt</code>, <code>QuarkusHost.kt</code></td><td>Level 2: the application's activities and workers, the bean reset, the session inside Quarkus test mode</td></tr>
+      <tr><td><code>CallServer.kt</code>, <code>IrRequests.kt</code></td><td>The loopback listeners that take the activities' requests; matching each request to the IR's requests and models</td></tr>
+      <tr><td><code>agent/</code></td><td>The Java agent: configuration keys redirected, the proxy selector, name resolution and the connect guard that refuse everything else</td></tr>
+      <tr><td><code>simulate.init.gradle</code></td><td>The <code>simulate</code> and <code>simulatorClasspath</code> tasks</td></tr>
+      <tr><td><code>web/</code></td><td>The two pages, <code>core.js</code> and <code>core.css</code>, served as they are</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p style="margin-top:16px">All of it is the <code>simulator</code> module: about 5,800 lines of Kotlin and Java, plus the pages.</p>
+</div></section>
+
+</body>
+</html>

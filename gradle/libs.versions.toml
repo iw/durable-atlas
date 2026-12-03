@@ -51,6 +51,8 @@ temporal-sdk = { module = "io.temporal:temporal-sdk", version.ref = "temporal" }
 temporal-kotlin = { module = "io.temporal:temporal-kotlin", version.ref = "temporal" }
 # The SDK's reader of the TEMPORAL_* environment variables and of the profiles in temporal.toml.
 temporal-envconfig = { module = "io.temporal:temporal-envconfig", version.ref = "temporal" }
+# The SDK's in-memory Temporal service, on which the simulator runs the workflows of a repository.
+temporal-testing = { module = "io.temporal:temporal-testing", version.ref = "temporal" }
 json-path = { module = "com.jayway.jsonpath:json-path", version.ref = "json-path" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }

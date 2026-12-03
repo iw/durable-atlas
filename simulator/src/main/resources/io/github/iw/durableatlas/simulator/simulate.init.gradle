@@ -1,0 +1,264 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.tasks.testing.TestDescriptor
+import org.gradle.api.tasks.testing.TestOutputEvent
+import org.gradle.api.tasks.testing.TestOutputListener
+import org.gradle.process.CommandLineArgumentProvider
+
+// Adds a task `simulate` to every Java or Kotlin module of a build: it serves the Durable Atlas
+// simulator's pages for the module's workflows until Gradle is stopped (Ctrl-C), and prints one line
+// with the address to open.
+//
+//   gradle --init-script <installation>/simulate.init.gradle :<module>:simulate [-Pdurable-atlas.<setting>=<value> ...]
+//
+// Settings, all optional, read only when the task runs, so that the configuration cache keeps its
+// entry from one session to the next: durable-atlas.port (7277; 0 for any free port), .ir (a
+// `durable-atlas run` output: its diagrams, and the requests of each activity), .diagrams, .scenarios,
+// .web, .keys (more configuration keys of downstream services, comma separated), .guard (false: no
+// socket guard), and durable-atlas.config.<key>=<value> for any configuration of the application.
+// Relative paths are read from the directory Gradle was started in.
+//
+// A module that applies Quarkus (io.quarkus) runs at level 2: its application boots once, in its
+// test mode, and every activity runs its real code; each request it sends is a question. The
+// application's log goes to build/durable-atlas/simulate.log of the module. To its test
+// classpath, for the task only, the script adds:
+//   - io.quarkus:quarkus-junit5, at the module's Quarkus platform version;
+//   - io.temporal:temporal-testing, at the version of temporal-sdk the module resolves;
+//   - io.quarkiverse.temporal:quarkus-temporal-test, at the version of quarkus-temporal the module
+//     resolves, where it uses that extension;
+//   - the simulator's jar, which is also the Java agent that shuts the ways out of the JVM, and the
+//     installation's Kotlin standard library where the module has none;
+// and a test, generated under build/durable-atlas, that the module's own `test` task leaves out.
+//
+// Any other module runs at level 1, on its runtime classpath: its classes and dependencies, its
+// Temporal SDK and Kotlin standard library, then temporal-testing at the SDK's version, then those
+// jars of the simulator's installation that the module leaves out. Every activity is answered as a whole.
+//
+// Everything is resolved through the build's own repositories. Only core Gradle API is used.
+
+if (gradle.parent != null) {
+    return
+}
+
+/** The session's settings, as system properties of the simulator's JVM: read when the task runs. */
+abstract class DurableAtlasSettings implements CommandLineArgumentProvider {
+    @Internal abstract MapProperty<String, String> getValues()
+    @Internal abstract Property<String> getStartDir()
+
+    Iterable<String> asArguments() {
+        def paths = ['durable-atlas.ir', 'durable-atlas.diagrams', 'durable-atlas.scenarios', 'durable-atlas.web']
+        values.get().findAll { k, v -> k != 'durable-atlas.simulatorLib' }.collect { k, v ->
+            if (k.startsWith('durable-atlas.config.')) {
+                return "-D${k.substring('durable-atlas.config.'.length())}=${v}".toString()
+            }
+            def value = paths.contains(k) && v ? new File(startDir.get()).toPath().resolve(v).normalize().toString() : v
+            "-D${k}=${value}".toString()
+        }
+    }
+}
+
+/** Writes the test through which the simulator runs inside the module's Quarkus test mode. */
+abstract class DurableAtlasSimulationSources extends DefaultTask {
+    @OutputDirectory abstract DirectoryProperty getDirectory()
+
+    @TaskAction
+    void write() {
+        def file = directory.get().file('durableatlas/simulation/DurableAtlasSimulationTest.java').asFile
+        file.parentFile.mkdirs()
+        file.text = '''package durableatlas.simulation;
+
+/** Made by the Durable Atlas init script: serves the simulator inside this module's Quarkus test mode. */
+@io.quarkus.test.junit.QuarkusTest
+public class DurableAtlasSimulationTest {
+    @org.junit.jupiter.api.Test
+    void simulate() {
+        io.github.iw.durableatlas.simulator.QuarkusSession.serve();
+    }
+}
+'''
+    }
+}
+
+/** Shows the simulator's own lines from the test JVM, and nothing else it prints. */
+class DurableAtlasLines implements TestOutputListener {
+    void onOutput(TestDescriptor test, TestOutputEvent event) {
+        event.message.readLines().findAll { it.startsWith('Durable Atlas simulator') }.each { println it }
+    }
+}
+
+def scriptDir = initscript.sourceFile?.parentFile
+
+gradle.allprojects { p ->
+    p.afterEvaluate {
+        if (!p.plugins.hasPlugin('java')) {
+            return
+        }
+        def libProperty = p.providers.gradleProperty('durable-atlas.simulatorLib')
+        def runtime = p.configurations.getByName('runtimeClasspath')
+        def settings = p.objects.newInstance(DurableAtlasSettings)
+        settings.values.set(p.providers.gradlePropertiesPrefixedBy('durable-atlas.'))
+        // The directory Gradle was started in (not the build's, with -p), read when the task runs.
+        settings.startDir.set(p.providers.systemProperty('user.dir'))
+
+        // The installation's lib directory: given, or beside this script.
+        def libDir = p.provider {
+            def lib = new File(libProperty.getOrElse(scriptDir == null ? '' : new File(scriptDir, 'lib').path))
+            if (!lib.isDirectory()) {
+                throw new GradleException('Run the init script of a simulator installation, or pass its lib directory as -Pdurable-atlas.simulatorLib=<directory>')
+            }
+            lib
+        }
+
+        // The version of a module the build resolves for this one, or null.
+        def resolved = { String group, String name ->
+            runtime.incoming.resolutionResult.allComponents
+                .collect { it.moduleVersion }
+                .find { it != null && it.group == group && it.name == name }?.version
+        }
+        def sdkVersion = p.provider {
+            def version = resolved('io.temporal', 'temporal-sdk')
+            if (version == null) {
+                throw new GradleException("${p.path} has no io.temporal:temporal-sdk on its runtime classpath")
+            }
+            version
+        }
+
+        // The in-memory service at the SDK's version, its other dependencies held to the versions the
+        // module already uses.
+        def testing = p.configurations.detachedConfiguration()
+        runtime.attributes.keySet().each { key -> testing.attributes.attribute(key, runtime.attributes.getAttribute(key)) }
+        testing.dependencies.addLater(sdkVersion.map { v -> p.dependencies.create("io.temporal:temporal-testing:$v") })
+        testing.resolutionStrategy.eachDependency { details ->
+            def used = runtime.incoming.resolutionResult.allComponents
+                .collect { it.moduleVersion }
+                .find { it != null && it.group == details.requested.group && it.name == details.requested.name }
+            if (used != null) details.useVersion(used.version)
+        }
+
+        // A jar's module name, as an installation names its jars: `<module>-<version>.jar`.
+        def moduleOf = { String fileName ->
+            def matcher = fileName =~ /^(.+?)-\d[^\/]*\.jar$/
+            matcher.matches() ? matcher.group(1) : fileName.replaceAll(/\.jar$/, '')
+        }
+        def modules = { configuration ->
+            configuration.incoming.artifacts.artifacts.collect { a ->
+                def id = a.id.componentIdentifier
+                id instanceof ModuleComponentIdentifier ? id.module : moduleOf(a.file.name)
+            } as Set
+        }
+        // The jars of the installation that neither the module nor the in-memory service brings: the
+        // simulator's own, and the Kotlin standard library where the module has none.
+        def simulatorJars = libDir.map { lib ->
+            def present = modules(runtime) + modules(testing)
+            (lib.listFiles() as List).findAll { it.name.endsWith('.jar') && !present.contains(moduleOf(it.name)) }.sort { it.name }
+        }
+
+        if (p.plugins.hasPlugin('io.quarkus')) {
+            // Level 2: the application boots in its test mode, with the simulator inside it.
+            def simulatorJar = libDir.map { lib ->
+                def jar = new File(lib, 'simulator.jar')
+                if (!jar.isFile()) {
+                    throw new GradleException("${lib} holds no simulator.jar")
+                }
+                jar
+            }
+            def sources = p.tasks.register('durableAtlasSimulationSources', DurableAtlasSimulationSources) { task ->
+                task.directory.set(p.layout.buildDirectory.dir('durable-atlas/simulation-src'))
+            }
+            def sourceSets = p.extensions.getByName('sourceSets')
+            sourceSets.getByName('test').java.srcDir(sources)
+            def testImplementation = p.configurations.getByName('testImplementation')
+            testImplementation.dependencies.addLater(sdkVersion.map { v -> p.dependencies.create("io.temporal:temporal-testing:$v") })
+            testImplementation.dependencies.addAllLater(p.provider {
+                def version = resolved('io.quarkiverse.temporal', 'quarkus-temporal')
+                version == null ? [] : [p.dependencies.create("io.quarkiverse.temporal:quarkus-temporal-test:$version")]
+            })
+            p.dependencies.add('testImplementation', 'io.quarkus:quarkus-junit5')
+            p.dependencies.add('testImplementation', p.files(simulatorJars))
+
+            p.tasks.named('test') { it.filter.excludeTestsMatching('durableatlas.simulation.*') }
+            p.tasks.register('simulate', Test) { t ->
+                t.group = 'durable atlas'
+                t.description = 'Serves the Durable Atlas simulator inside the Quarkus test mode of this module, until stopped.'
+                def test = sourceSets.getByName('test')
+                t.testClassesDirs = test.output.classesDirs
+                t.classpath = test.runtimeClasspath
+                t.useJUnitPlatform()
+                t.filter.includeTestsMatching('durableatlas.simulation.DurableAtlasSimulationTest')
+                t.outputs.upToDateWhen { false }
+                t.jvmArgumentProviders.add(new AgentArgument(simulatorJar))
+                t.jvmArgs('--add-opens', 'java.base/java.lang=ALL-UNNAMED')
+                t.jvmArgumentProviders.add(settings)
+                [
+                    // The extension's test support records its workers and registers them on the simulation's service.
+                    'quarkus.temporal.enable-mock'          : 'true',
+                    'quarkus.temporal.start-workers'        : 'true',
+                    // Nothing reaches a Temporal service, a container or a fixed port.
+                    'quarkus.temporal.connection.target'    : '127.0.0.1:1',
+                    // The same fixed identity as the simulation's own, instead of the SDK's process@machine.
+                    'quarkus.temporal.identity'             : 'simulator',
+                    'quarkus.devservices.enabled'           : 'false',
+                    'quarkus.http.test-port'                : '0',
+                    'quarkus.http.host'                     : '127.0.0.1',
+                    // The session is one test that lasts until Gradle is stopped.
+                    'quarkus.test.hang-detection-timeout'   : 'PT8760H',
+                    'vertx.disableDnsResolver'              : 'true',
+                    // The application's log goes to a file, without the machine's name that the default format has.
+                    'quarkus.log.console.enabled'           : 'false',
+                    'quarkus.log.file.enabled'              : 'true',
+                    'quarkus.log.file.path'                 : p.layout.buildDirectory.file('durable-atlas/simulate.log').get().asFile.path,
+                    'quarkus.log.file.format'               : '%d{HH:mm:ss,SSS} %-5p [%c{3.}] (%t) %s%e%n',
+                    // The in-memory service has no worker heartbeats; the SDK says so for every new service.
+                    'quarkus.log.category."io.temporal.internal.worker.HeartbeatManager".level': 'ERROR',
+                ].each { k, v -> t.systemProperty(k, v) }
+                t.testLogging {
+                    showStandardStreams = false
+                    events 'failed'
+                    exceptionFormat = 'full'
+                }
+                t.addTestOutputListener(new DurableAtlasLines())
+            }
+            return
+        }
+
+        // Level 1: the module's runtime classpath and the simulator, in a JVM of its own.
+        p.tasks.register('simulate', JavaExec) { task ->
+            task.group = 'durable atlas'
+            task.description = 'Runs the Durable Atlas simulator on the runtime classpath of this module: with no --args, serves its pages.'
+            def main = p.extensions.getByName('sourceSets').getByName('main')
+            task.classpath = main.runtimeClasspath + testing + p.files(simulatorJars)
+            task.mainClass.set('io.github.iw.durableatlas.simulator.MainKt')
+            task.jvmArgumentProviders.add(settings)
+            // The simulator reads and writes the files its arguments (--args) name, relative to the build's directory.
+            task.workingDir = p.gradle.startParameter.currentDir
+        }
+
+        // The same classpath as an argument file, for `java @<file> io.github.iw.durableatlas.simulator.MainKt ...`
+        // where the build cannot run the simulator itself.
+        p.tasks.register('simulatorClasspath') { task ->
+            task.group = 'durable atlas'
+            task.description = 'Writes the classpath of the simulator for this module to build/simulator/classpath.args.'
+            def main = p.extensions.getByName('sourceSets').getByName('main')
+            def files = main.runtimeClasspath + testing + p.files(simulatorJars)
+            def out = p.layout.buildDirectory.file('simulator/classpath.args')
+            task.inputs.files(files)
+            task.outputs.file(out)
+            task.doLast {
+                def text = '-cp\n"' + files.files.collect { it.absolutePath.replace('\\', '\\\\') }.join(File.pathSeparator) + '"\n'
+                out.get().asFile.text = text
+            }
+        }
+    }
+}
+
+/** `-javaagent:<the simulator's jar>`, worked out when the task runs. */
+class AgentArgument implements CommandLineArgumentProvider {
+    private final Provider<File> jar
+
+    AgentArgument(Provider<File> jar) {
+        this.jar = jar
+    }
+
+    Iterable<String> asArguments() {
+        ["-javaagent:${jar.get().absolutePath}".toString()]
+    }
+}
