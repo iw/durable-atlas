@@ -120,7 +120,7 @@ The Modules table in the README says what each module owns.
 
 ## Kotlin and build standards
 
-- Kotlin 2.4.21, Gradle 9.9.1 through the wrapper (`./gradlew`), Temporal Java SDK 1.41.1,
+- Kotlin 2.4.21, Gradle 9.9.2 through the wrapper (`./gradlew`), Temporal Java SDK 1.41.1,
   Clikt 5.1.0, kotlinx.serialization 1.13.0. The catalogue says why Clikt and the Xbase
   library are held back: later versions need Java 21. Don't change a pinned version as a
   side effect of other work.
