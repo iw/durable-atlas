@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Durable Atlas · Replay</title>
+<link rel="stylesheet" href="core.css">
+<style>
+/* Durable Atlas · Replay.
+   A history is walked over the workflow's diagram; each meaningful event becomes a step that
+   reveals what it reached. The histories come from the simulator's runs in this session, or from
+   a file. */
+:root{color-scheme:light dark;
+--bg:light-dark(#F6F4EE,#0E141B);--ink:light-dark(#101820,#E8E6DF);--muted:light-dark(#5B6472,#9AA4B2);
+--rule:light-dark(#D9D4C7,#2A3440);--card:light-dark(#FFFFFF,#151D26);--sunk:light-dark(#EFECE4,#111821);
+--act:#2563EB;--act-ink:light-dark(#1D4ED8,#8FB2FF);--act-tint:light-dark(#EAF1FE,#16233B);
+--wait:#B45309;--wait-ink:light-dark(#92400E,#F2B36B);--wait-tint:light-dark(#FDF3E7,#2A1E10);
+--ok:#166534;--ok-ink:light-dark(#166534,#7BD39B);--ok-tint:light-dark(#EAF5EC,#10251A);
+--bad:#B42318;--bad-ink:light-dark(#B42318,#FF9A8F);--bad-tint:light-dark(#FDECEF,#2C1414);
+--can:#1D4ED8;--sheet:#F6F4EE}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+[hidden]{display:none!important}
+
+.bar{position:sticky;top:0;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px max(2.5vw,14px);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--rule)}
+.brand{display:flex;align-items:baseline;gap:8px;margin-right:auto}
+.brand b{font-size:18px;letter-spacing:-.01em}.brand span{color:var(--muted);font-size:13px}
+.views{display:flex;gap:2px;padding:2px;border:1px solid var(--rule);border-radius:9px;background:var(--sunk)}
+.views a{padding:4px 10px;border-radius:7px;font-size:13px;font-weight:600;color:var(--muted);text-decoration:none}
+.views a[aria-current]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px #0002}
+.pick{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+select{min-height:36px;padding:5px 8px;border:1px solid var(--rule);border-radius:8px;background:var(--card);font-size:14px;max-width:62vw}
+.btn{min-height:36px;padding:6px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--card);font-size:13.5px;font-weight:600}
+.btn:hover{border-color:var(--muted)}
+.btn.go{background:var(--act);border-color:var(--act);color:#fff}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:999px;font-size:13px;font-weight:600;background:var(--sunk);white-space:nowrap}
+.pill i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.pill.run{color:var(--wait-ink);background:var(--wait-tint)}.pill.run i{animation:blink 1.2s ease-in-out infinite}
+.pill.ok{color:var(--ok-ink);background:var(--ok-tint)}.pill.bad{color:var(--bad-ink);background:var(--bad-tint)}
+.pill.can{color:var(--act-ink);background:var(--act-tint)}
+.clock{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}.clock b{color:var(--ink);font-weight:600}
+@keyframes blink{50%{opacity:.25}}
+
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;padding:12px max(2.5vw,14px) 0;align-items:start}
+.stage{min-width:0}
+.cap{display:flex;gap:12px;align-items:baseline;min-height:52px;padding:8px 2px 10px}
+.cap .n{flex:none;font:600 12px "JetBrains Mono",monospace;color:var(--muted);padding-top:3px;min-width:4.2em}
+.cap .t{font-size:16.5px;line-height:1.4}
+.cap .t b{font-weight:650}
+.cap .s{display:block;margin-top:2px;font:12.5px/1.45 "JetBrains Mono",monospace;color:var(--muted);overflow-wrap:anywhere}
+.cap.tone-bad .t{color:var(--bad-ink)}.cap.tone-ok .t{color:var(--ok-ink)}.cap.tone-time .t{color:var(--wait-ink)}
+.sheetwrap{position:relative;border:1px solid var(--rule);border-radius:12px;overflow:hidden;background:var(--sheet)}
+.sheet{overflow:auto;height:calc(100vh - 250px);min-height:340px;overscroll-behavior:contain}
+.sheet svg{display:block;height:auto}
+.zoom{position:absolute;right:10px;top:10px;display:flex;gap:4px;z-index:2}
+.zoom button{width:34px;height:34px;border:1px solid #D9D4C7;border-radius:8px;background:#fff;color:#101820;font-weight:700}
+.zoom button.fit{width:auto;padding:0 10px;font-size:12.5px}
+.interlude{position:absolute;left:50%;top:18px;transform:translateX(-50%);padding:8px 16px;border-radius:999px;background:#101820;color:#fff;font-weight:650;font-size:14px;box-shadow:0 6px 20px #0003;pointer-events:none;opacity:0;transition:opacity .25s}
+.interlude.on{opacity:1}
+
+.rel{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin:-4px 2px 10px;font-size:13px;color:var(--muted)}
+.rel button{border:0;background:none;padding:0;color:var(--act-ink);font-weight:600;text-decoration:underline;text-underline-offset:2px;font-size:13px}
+.nodiag{padding:28px 22px;color:#5B6472;font-size:14px;max-width:60ch}
+.nodiag code{color:#101820}
+/* events */
+.panel{background:var(--card);border:1px solid var(--rule);border-radius:12px}
+.events{display:flex;flex-direction:column;max-height:calc(100vh - 150px);position:sticky;top:70px}
+.eh{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--rule)}
+.eh h2{margin:0;font-size:14px}
+.eh label{font-size:12.5px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.filter{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--rule);font-size:13px;background:var(--act-tint)}
+.filter button{margin-left:auto;border:0;background:none;color:var(--act-ink);font-weight:600;font-size:13px}
+#evlist{list-style:none;margin:0;padding:4px 0;overflow:auto;flex:1;min-height:120px}
+#evlist li{display:grid;grid-template-columns:minmax(0,1fr) auto;border-left:3px solid transparent}
+#evlist li.wft{display:none}.show-wft #evlist li.wft{display:grid}
+#evlist li.future{opacity:.42}
+#evlist li.now{background:var(--wait-tint);border-left-color:var(--wait)}
+#evlist li.filtered{display:none!important}
+.ev{display:grid;grid-template-columns:2.6em 5.6em minmax(0,1fr);gap:4px 8px;align-items:baseline;width:100%;padding:6px 4px 6px 10px;border:0;background:none;text-align:left;font-size:13px}
+.ev:hover{background:var(--sunk)}
+.ev .id{font:600 11.5px "JetBrains Mono",monospace;color:var(--muted)}
+.ev .tm{font:11.5px "JetBrains Mono",monospace;color:var(--muted);font-variant-numeric:tabular-nums}
+.ev .ty{min-width:0}.ev .ty b{font-weight:600}.ev .ty span{color:var(--muted)}
+.ev .ty em{font-style:normal;font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;margin-left:4px}
+.ev .ty em.u{background:#EDE9FE;color:#5B21B6}.ev .ty em.f{background:var(--bad-tint);color:var(--bad-ink)}.ev .ty em.r{background:var(--wait-tint);color:var(--wait-ink)}
+.more{width:36px;border:0;background:none;color:var(--muted);font-size:15px}
+.more[aria-expanded=true]{transform:rotate(90deg)}
+.det{grid-column:1/-1;padding:2px 12px 10px 14px;font-size:12.5px}
+.det dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 10px;margin:0}
+.det dt{color:var(--muted)}.det dd{margin:0;font-family:"JetBrains Mono",monospace;font-size:12px;overflow-wrap:anywhere}
+.det pre{margin:6px 0 0;padding:8px 10px;background:var(--sunk);border-radius:7px;font-size:11.5px;line-height:1.45;overflow:auto;max-height:240px}
+.unm{padding:10px 12px;border-top:1px solid var(--rule);font-size:12.5px;color:var(--muted)}
+.unm b{color:#6D28D9}
+.unm button{border:0;background:none;padding:0;color:var(--act-ink);font-weight:600;text-decoration:underline;text-underline-offset:2px;font-size:12.5px}
+
+/* transport */
+.transport{position:sticky;bottom:0;z-index:5;margin-top:14px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px 16px;padding:10px max(2.5vw,14px) calc(10px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(6px);border-top:1px solid var(--rule)}
+.tb{display:flex;gap:4px}
+.tb button{width:40px;height:40px;border:1px solid var(--rule);border-radius:9px;background:var(--card);display:grid;place-items:center}
+.tb button.play{width:48px;background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.tb svg{width:18px;height:18px;fill:currentColor}
+.scrub{position:relative;height:40px;display:flex;align-items:center}
+.ticks{position:absolute;left:0;right:0;top:50%;height:8px;margin-top:-4px;display:flex;gap:1px;border-radius:4px;overflow:hidden;pointer-events:none}
+.ticks i{flex:1;background:var(--rule)}
+.ticks i.k-act{background:#93B4F5}.ticks i.k-wait{background:#F2B36B}.ticks i.k-bad{background:#F59A8F}.ticks i.k-ok{background:#7BD39B}.ticks i.k-child{background:#B9A1EE}.ticks i.k-time{background:#101820}
+.ticks i.past.k-act{background:var(--act)}.ticks i.past.k-wait{background:var(--wait)}.ticks i.past.k-bad{background:var(--bad)}.ticks i.past.k-ok{background:var(--ok)}.ticks i.past.k-child{background:#6D28D9}.ticks i.past{filter:none}
+.ticks i.past:not([class*=k-]){background:var(--muted)}
+#scrub{position:relative;width:100%;margin:0;background:none;appearance:none;-webkit-appearance:none;height:40px}
+#scrub::-webkit-slider-runnable-track{height:8px;background:transparent}
+#scrub::-moz-range-track{height:8px;background:transparent}
+#scrub::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-5px;border-radius:50%;background:var(--card);border:3px solid var(--ink);box-shadow:0 1px 3px #0004}
+#scrub::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--card);border:3px solid var(--ink)}
+.opts{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:13px;color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--card);padding:6px 9px;font-size:12.5px;font-weight:600;color:var(--muted);min-height:34px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.opts label{display:flex;gap:5px;align-items:center}
+
+dialog{border:1px solid var(--rule);border-radius:14px;background:var(--card);color:var(--ink);padding:0;width:min(680px,94vw)}
+dialog::backdrop{background:#0008}
+dialog form{padding:18px}
+dialog h2{margin:0 0 6px;font-size:17px}
+dialog p{margin:0 0 10px;font-size:13.5px;color:var(--muted)}
+dialog textarea{width:100%;min-height:240px;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);font:12px/1.45 "JetBrains Mono",monospace}
+dialog .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px}
+dialog .row input[type=file]{margin-right:auto;font-size:13px;max-width:100%}
+.err{color:var(--bad-ink);font-size:13px;min-height:1.2em;margin-top:6px}
+
+@media (max-width:1100px){
+  main{grid-template-columns:minmax(0,1fr)}
+  .events{position:static;max-height:46vh}
+  .sheet{height:58vh}
+}
+@media (max-width:700px){
+  .bar{position:static}
+  .bar{gap:8px}
+  .brand{width:100%}
+  .pick{flex:1 1 100%;min-width:0}.pick select{flex:1;min-width:0;width:0;max-width:none}
+  .transport{grid-template-columns:auto minmax(0,1fr)}
+  .opts{grid-column:1/-1}
+  .tb button{width:38px}
+  .cap .t{font-size:15px}
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><b>Durable Atlas</b><span>Replay</span></div>
+  <nav class="views" aria-label="Simulator views"><a href="./">Step through</a><a href="replay.html" aria-current="page">Replay</a></nav>
+  <a class="btn" id="back" href="./" hidden>← Back to the steps</a>
+  <label class="pick" for="pick">History <select id="pick"></select></label>
+  <button class="btn" id="open" type="button">Open a history…</button>
+  <span class="pill" id="status"><i></i><span>—</span></span>
+  <span class="clock" id="clock"></span>
+</header>
+
+<main>
+  <section class="stage" aria-label="Diagram">
+    <div class="cap" id="cap" aria-live="polite"><span class="n" id="capn"></span><span class="t" id="capt"></span></div>
+    <div class="rel" id="rel" hidden></div>
+    <div class="sheetwrap">
+      <div class="sheet" id="sheet"><div id="svgbox"></div></div>
+      <div class="zoom"><button type="button" id="zout" aria-label="Zoom out">−</button><button type="button" class="fit" id="zfit">Fit</button><button type="button" id="zin" aria-label="Zoom in">+</button></div>
+      <div class="interlude" id="interlude"></div>
+    </div>
+  </section>
+  <aside class="events panel" aria-label="Events">
+    <div class="eh"><h2>Events <span id="evcount" class="mono" style="color:var(--muted);font-weight:500;font-size:12px"></span></h2><label><input type="checkbox" id="wft"> Workflow tasks</label></div>
+    <div class="filter" id="filter" hidden><span id="ftext"></span><button type="button" id="fclear">Show all</button></div>
+    <ol id="evlist"></ol>
+    <div class="unm" id="unm" hidden></div>
+  </aside>
+</main>
+
+<footer class="transport">
+  <div class="tb">
+    <button type="button" id="b-first" aria-label="Back to the start"><svg viewBox="0 0 20 20"><path d="M4 4h2v12H4zM16 4v12L7 10z"/></svg></button>
+    <button type="button" id="b-prev" aria-label="Step back"><svg viewBox="0 0 20 20"><path d="M14 4v12L5 10z"/></svg></button>
+    <button type="button" class="play" id="b-play" aria-label="Play"><svg viewBox="0 0 20 20" id="i-play"><path d="M6 3.5v13L16.5 10z"/></svg><svg viewBox="0 0 20 20" id="i-pause" hidden><path d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z"/></svg></button>
+    <button type="button" id="b-next" aria-label="Step forward"><svg viewBox="0 0 20 20"><path d="M6 4v12l9-6z"/></svg></button>
+    <button type="button" id="b-last" aria-label="Jump to the end"><svg viewBox="0 0 20 20"><path d="M14 4h2v12h-2zM4 4v12l9-6z"/></svg></button>
+  </div>
+  <div class="scrub"><div class="ticks" id="ticks"></div><input type="range" id="scrub" min="0" max="0" value="0" aria-label="Step"></div>
+  <div class="opts">
+    <span class="seg" role="group" aria-label="Speed"><button type="button" data-speed="0.5">½×</button><button type="button" data-speed="1" aria-pressed="true">1×</button><button type="button" data-speed="2">2×</button><button type="button" data-speed="4">4×</button></span>
+    <span class="seg" role="group" aria-label="Not reached yet"><button type="button" data-ghost="0" aria-pressed="true">Hide unreached</button><button type="button" data-ghost="1">Ghost</button></span>
+    <label><input type="checkbox" id="follow" checked> Follow</label>
+  </div>
+</footer>
+
+<dialog id="dlg">
+  <form method="dialog" id="dform">
+    <h2>Open a history</h2>
+    <p>Paste a workflow history in the Temporal JSON format (what <code>temporal workflow show --output json</code>, the Web UI's download or the SDK's <code>WorkflowExecutionHistory.toJson</code> write), or choose a file. It stays in this page.</p>
+    <textarea id="paste" spellcheck="false" aria-label="History JSON" placeholder='{"events":[{"eventId":"1","eventType":"EVENT_TYPE_WORKFLOW_EXECUTION_STARTED", …}]}'></textarea>
+    <div class="err" id="perr" role="alert"></div>
+    <div class="row"><input type="file" id="pfile" accept=".json,application/json" aria-label="History file"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn go" id="pload" value="load">Replay it</button></div>
+  </form>
+</dialog>
+
+<script src="core.js"></script>
+<script src="replay.js"></script>
+</body>
+</html>

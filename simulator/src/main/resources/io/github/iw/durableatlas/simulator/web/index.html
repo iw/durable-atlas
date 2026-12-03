@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Durable Atlas · Step through</title>
+<link rel="stylesheet" href="core.css">
+<style>
+/* Durable Atlas · Step through.
+   The workflow's own code runs on Temporal's in-memory service until it needs something from
+   outside; that becomes the current step. Every answer is added to the scenario, which runs again
+   from the start: the simulator's server does the running, this page only asks and shows. */
+:root{color-scheme:light dark;
+--bg:light-dark(#F6F4EE,#0E141B);--ink:light-dark(#101820,#E8E6DF);--muted:light-dark(#5B6472,#9AA4B2);
+--rule:light-dark(#D9D4C7,#2A3440);--card:light-dark(#FFFFFF,#151D26);--sunk:light-dark(#EFECE4,#111821);
+--act:#2563EB;--act-ink:light-dark(#1D4ED8,#8FB2FF);--act-tint:light-dark(#EAF1FE,#16233B);
+--wait:#B45309;--wait-ink:light-dark(#92400E,#F2B36B);--wait-tint:light-dark(#FDF3E7,#2A1E10);
+--ok:#166534;--ok-ink:light-dark(#166534,#7BD39B);--ok-tint:light-dark(#EAF5EC,#10251A);
+--bad:#B42318;--bad-ink:light-dark(#B42318,#FF9A8F);--bad-tint:light-dark(#FDECEF,#2C1414);
+--child:#6D28D9;--child-ink:light-dark(#6D28D9,#C4B5FD);--nexus-ink:light-dark(#0E7490,#67D4E8);--sheet:#F6F4EE}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+code,.mono,pre{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+[hidden]{display:none!important}
+
+.bar{position:sticky;top:0;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px max(2.5vw,14px);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--rule)}
+.brand{display:flex;align-items:baseline;gap:8px;margin-right:auto}
+.brand b{font-size:18px;letter-spacing:-.01em}.brand span{color:var(--muted);font-size:13px}
+.views{display:flex;gap:2px;padding:2px;border:1px solid var(--rule);border-radius:9px;background:var(--sunk)}
+.views a{padding:4px 10px;border-radius:7px;font-size:13px;font-weight:600;color:var(--muted);text-decoration:none}
+.views a[aria-current]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px #0002}
+.btn{display:inline-flex;align-items:center;min-height:36px;padding:6px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--card);font-size:13.5px;font-weight:600;text-decoration:none;color:var(--ink)}
+.btn:hover{border-color:var(--muted)}.btn:disabled{opacity:.45;cursor:default}
+.btn.go{background:var(--act);border-color:var(--act);color:#fff}.btn.go:hover{filter:brightness(1.08)}
+.btn.big{min-height:42px;padding:8px 18px;font-size:14.5px}
+.btn.warn{color:var(--bad-ink)}
+.btn.sm{min-height:32px;padding:4px 10px;font-size:12.5px}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:999px;font-size:13px;font-weight:600;background:var(--sunk);white-space:nowrap}
+.pill i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.pill.run{color:var(--wait-ink);background:var(--wait-tint)}.pill.run i{animation:blink 1.2s ease-in-out infinite}
+.pill.ok{color:var(--ok-ink);background:var(--ok-tint)}.pill.bad{color:var(--bad-ink);background:var(--bad-tint)}
+.clock{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}.clock b{color:var(--ink);font-weight:600}
+@keyframes blink{50%{opacity:.25}}
+
+main.st{display:grid;grid-template-columns:minmax(0,700px) minmax(0,1fr);gap:22px;padding:18px max(2.5vw,14px) 60px;align-items:start}
+.intro{margin:0 0 16px;color:var(--muted);font-size:14px;max-width:64ch}
+
+/* the steps */
+.steps{list-style:none;margin:0;padding:0}
+.steps>li{position:relative;padding-left:40px}
+.steps>li::before{content:'';position:absolute;left:13px;top:0;bottom:0;width:2px;background:var(--rule)}
+.steps>li:first-child::before{top:18px}.steps>li:last-child::before{bottom:auto;height:18px}
+.dot{position:absolute;left:4px;top:10px;width:20px;height:20px;border-radius:50%;background:var(--card);border:2px solid var(--rule);display:grid;place-items:center;z-index:1;color:#fff}
+.dot svg{width:12px;height:12px}
+li.done>.dot{background:var(--ok);border-color:var(--ok)}
+li.fail>.dot{background:var(--bad);border-color:var(--bad)}
+li.now>.dot{border-color:var(--wait);background:var(--wait-tint);box-shadow:0 0 0 4px color-mix(in srgb,var(--wait) 20%,transparent);animation:blink 1.4s ease-in-out infinite}
+li.auto>.dot{width:10px;height:10px;left:9px;top:13px;border:0;background:var(--muted);opacity:.55}
+li.child>.dot{background:var(--child);border-color:var(--child)}
+li.in{padding-left:66px}
+li.in::after{content:'';position:absolute;left:39px;top:0;bottom:0;width:2px;background:color-mix(in srgb,var(--child) 45%,transparent)}
+li.in>.dot{left:30px}
+li.in.auto>.dot{left:35px}
+.line{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:9px 0 8px;min-height:40px}
+.kind{font:700 10.5px/1.2 Inter,system-ui,sans-serif;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.kind.act{color:var(--act-ink)}.kind.wait{color:var(--wait-ink)}.kind.nexus{color:var(--nexus-ink)}.kind.child{color:var(--child-ink)}.kind.ok{color:var(--ok-ink)}.kind.bad{color:var(--bad-ink)}
+.ttl{font-weight:650}
+.sum{flex-basis:100%;color:var(--muted);font-size:13.5px;overflow-wrap:anywhere}
+.sum code{font-size:12.5px;color:var(--ink)}
+.sum .bad{color:var(--bad-ink);font-weight:600}
+.t{font:12px "JetBrains Mono",monospace;color:var(--muted)}
+.rw{margin-left:auto;border:0;background:none;color:var(--act-ink);font-size:12.5px;font-weight:600;padding:2px 0 2px 8px;opacity:.8}
+.rw:hover{opacity:1;text-decoration:underline;text-underline-offset:3px}
+li.auto .line{min-height:32px;padding:6px 0 5px;font-size:13.5px;color:var(--muted);gap:2px 8px}
+li.auto .ttl{font-weight:600;color:var(--ink)}
+.call{white-space:nowrap}.call code{white-space:normal}
+.code{font:700 11.5px "JetBrains Mono",monospace;padding:1px 6px;border-radius:5px;background:var(--ok-tint);color:var(--ok-ink)}
+.code.c4{background:var(--wait-tint);color:var(--wait-ink)}.code.c5{background:var(--bad-tint);color:var(--bad-ink)}
+
+/* the current step */
+.card{background:var(--card);border:1px solid var(--rule);border-left:4px solid var(--wait);border-radius:12px;padding:14px 16px 16px;margin:2px 0 16px;box-shadow:0 2px 12px #0000000f}
+.card.act{border-left-color:var(--act)}.card.nexus{border-left-color:#0E7490}
+.card h3{margin:0;font-size:18px;letter-spacing:-.005em}
+.card .ctx{font-size:13px;color:var(--muted);margin:2px 0 4px}
+.card .ctx b{color:var(--ink)}
+.sec{margin-top:14px}
+.sec>.lbl{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px}
+.req{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 14px "JetBrains Mono",monospace}
+.m{font:700 11.5px "JetBrains Mono",monospace;padding:2px 7px;border-radius:5px;background:var(--act-tint);color:var(--act-ink)}
+.m.DELETE{background:var(--bad-tint);color:var(--bad-ink)}.m.FN{background:#EDE9FE;color:#5B21B6}
+.host{font-size:12.5px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}.host code{color:var(--ink)}
+details.arg summary{cursor:pointer;font:13px/1.5 "JetBrains Mono",monospace;overflow-wrap:anywhere}
+details.arg summary::marker{color:var(--muted)}
+pre{margin:6px 0 0;padding:8px 10px;background:var(--sunk);border-radius:7px;font-size:12px;line-height:1.45;overflow:auto;max-height:240px}
+.retry{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--wait-tint);color:var(--wait-ink);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:34px;padding:4px 11px;border:1px solid var(--rule);border-radius:7px;background:var(--card);font:600 13px "JetBrains Mono",monospace}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip.e4[aria-pressed=true]{background:var(--wait);border-color:var(--wait);color:#fff}
+.chip.e5[aria-pressed=true]{background:var(--bad);border-color:var(--bad);color:#fff}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px}
+.fields label{display:block;font-size:13px;font-weight:600}
+.fields label small{display:block;color:var(--muted);font:500 11px Inter,system-ui,sans-serif}
+input[type=text],input[type=number],select,textarea{width:100%;min-height:36px;padding:6px 9px;border:1px solid var(--rule);border-radius:7px;background:var(--bg);font-size:14px}
+.acts{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:16px}
+.link{border:0;background:none;padding:6px 0;color:var(--act-ink);font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.note{font-size:12.5px;color:var(--muted);margin:6px 0 0}
+.opts3{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.opt{border:1px solid var(--rule);border-radius:10px;padding:10px 12px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.opt b{font-size:13.5px}
+.opt .btn{align-self:flex-start}
+.check{display:flex;gap:8px;align-items:center;font-size:13.5px}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+.t th{text-align:left;font-weight:600;color:var(--muted);padding:4px 6px;border-bottom:1px solid var(--rule)}
+.t td{padding:4px 4px;border-bottom:1px solid var(--rule);vertical-align:top}
+.x{border:0;background:none;color:var(--muted);font-size:16px;padding:4px 6px}
+.card.end-ok{border-left-color:var(--ok)}.card.end-bad{border-left-color:var(--bad)}
+
+/* the map */
+.mapcol{position:sticky;top:70px}
+.map{background:var(--card);border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+.maph{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--rule)}
+.maph .lbl{font-size:12px;font-weight:700;color:var(--muted);margin-right:2px}
+.runs{display:flex;gap:4px;flex-wrap:wrap;margin-right:auto}
+.runs button{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:3px 10px;border:1px solid var(--rule);border-radius:999px;background:var(--card);font-size:12.5px;font-weight:600;color:var(--muted)}
+.runs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.runs i{width:7px;height:7px;border-radius:50%;background:var(--muted)}
+.runs i.run{background:#F59E0B}.runs i.ok{background:#16A34A}.runs i.bad{background:#DC2626}
+.mapsheet{background:var(--sheet);overflow:auto;height:min(70vh,660px);overscroll-behavior:contain}
+.mapsheet svg{display:block;height:auto}
+.mapf{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:8px 10px;border-top:1px solid var(--rule);font-size:12.5px;color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--card);padding:5px 9px;font-size:12.5px;font-weight:600;color:var(--muted);min-height:32px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.zb{display:flex;gap:4px}.zb button{min-width:32px;min-height:32px;border:1px solid var(--rule);border-radius:7px;background:var(--card);font-weight:700}
+
+dialog{border:1px solid var(--rule);border-radius:14px;background:var(--card);color:var(--ink);padding:0;width:min(720px,94vw)}
+dialog::backdrop{background:#0008}
+dialog form{padding:18px}
+dialog h2{margin:0 0 6px;font-size:17px}
+dialog p{margin:0 0 10px;font-size:13.5px;color:var(--muted)}
+dialog textarea{min-height:320px;font:11.5px/1.45 "JetBrains Mono",monospace}
+dialog .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px}
+dialog .row select{margin-right:auto;width:auto}
+
+
+/* forms made from the types of the user's code */
+.form{display:flex;flex-direction:column;gap:8px}
+fieldset.obj{border:1px solid var(--rule);border-radius:9px;padding:8px 10px 10px;margin:0;min-width:0}
+fieldset.obj legend{font-size:12px;font-weight:700;color:var(--muted);padding:0 4px}
+textarea.json{min-height:120px;font:12px/1.45 "JetBrains Mono",monospace}
+.form .tablewrap{overflow-x:auto}
+.form table.t input{min-width:7em}
+.jt{align-self:flex-end;border:0;background:none;padding:2px 0;color:var(--act-ink);font-size:12px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.typ{font:500 11.5px "JetBrains Mono",monospace;color:var(--muted)}
+.opt .row2{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.opt .row2 input[type=number]{width:6em}.opt .row2 select{width:auto}
+.hl{margin:0;padding-left:18px;font-size:13px}.hl li{margin:2px 0}
+.hl code{font-size:12.5px}
+.err{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:var(--bad-tint);color:var(--bad-ink);font-size:13px}
+.outside{margin:4px 0 14px}.outside>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--act-ink)}
+.outside[open]>summary{margin-bottom:8px}
+main.busy .card button,main.busy .rw{pointer-events:none;opacity:.55}
+.pill.busy{color:var(--act-ink);background:var(--act-tint)}.pill.busy i{animation:blink .8s ease-in-out infinite}
+li.auto .sum{font-size:12.5px}
+.saved{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.banner{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--bad-tint);color:var(--bad-ink);font-size:14px}
+.nodiag{padding:18px;color:#5B6472;font-size:13.5px}
+
+/* the session: level 1 or 2, and at level 2 where requests go */
+.session{margin:0 0 16px;padding:8px 12px;border:1px solid var(--rule);border-radius:10px;background:var(--card);font-size:13.5px}
+.session>summary{cursor:pointer;color:var(--muted);overflow-wrap:anywhere}
+.session:not(:has(.sbody))>summary{cursor:default;list-style:none}
+.session .mode{display:inline-block;margin-right:8px;padding:1px 9px;border-radius:999px;background:var(--sunk);color:var(--ink);font-size:12px;font-weight:700}
+.session .mode.l2{background:var(--act-tint);color:var(--act-ink)}
+.session .bad{color:var(--bad-ink)}
+.session .sbody{margin-top:8px}.session .sbody>p{margin:6px 0}
+.session .lbl{font-size:12px;font-weight:700;color:var(--muted);margin:10px 0 4px}
+.session .hl{overflow-wrap:anywhere}.session .hl code{font-size:12px}
+.irm{font-size:12.5px;margin-top:4px;padding:6px 9px;border-radius:7px;background:var(--ok-tint);color:var(--ok-ink);overflow-wrap:anywhere}
+.irm.weak{background:var(--wait-tint);color:var(--wait-ink)}
+.irm code{color:inherit}.irm .why{display:block;opacity:.85;font-size:12px}
+.req .u{overflow-wrap:anywhere;min-width:0}
+.chips .ocode{width:6.5em;min-height:34px;padding:4px 8px;font-size:13px}
+.card .err details{margin-top:6px;color:var(--ink)}
+
+@media (max-width:1040px){
+  main.st{grid-template-columns:minmax(0,1fr)}
+  .mapcol{position:static}
+  .mapsheet{height:56vh}
+}
+@media (max-width:600px){
+  .bar{position:static}
+  .brand{width:100%}
+  .card{padding:12px 12px 14px}
+  .steps>li{padding-left:34px}.dot{left:1px}.steps>li::before{left:10px}
+  li.in{padding-left:52px}li.in::after{left:30px}li.in>.dot{left:21px}li.in.auto>.dot{left:26px}li.auto>.dot{left:6px}
+}
+@media (prefers-reduced-motion:reduce){li.now>.dot,.pill.run i{animation:none}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><b>Durable Atlas</b><span>Step through</span></div>
+  <nav class="views" aria-label="Simulator views"><a href="./" aria-current="page">Step through</a><a href="replay.html">Replay</a></nav>
+  <span class="pill" id="status"><i></i><span>Not started</span></span>
+  <span class="clock" id="clock"></span>
+  <button class="btn" id="undo" type="button">Undo</button>
+  <button class="btn" id="restart" type="button">Restart</button>
+  <button class="btn" id="open" type="button">Open a scenario…</button>
+  <button class="btn" id="download" type="button">Download scenario</button>
+</header>
+
+<main class="st" id="main">
+  <section aria-label="Steps">
+    <p class="intro" id="intro">The workflow's own code runs. Whenever it needs something from outside (its input, an activity's result, a signal, time passing) it stops and asks. Answer, and it runs again from the start with your answers, on to the next question.</p>
+    <details class="session" id="session" hidden></details>
+    <div class="banner" id="banner" role="alert" hidden></div>
+    <ol class="steps" id="steps"></ol>
+  </section>
+  <aside class="mapcol" aria-label="Progress on the diagram">
+    <div class="map">
+      <div class="maph"><div class="runs" id="runs"></div><button class="btn sm" type="button" id="replay" data-replay>Replay this run</button></div>
+      <div class="mapsheet" id="mapsheet"><div id="mapbox"></div></div>
+      <div class="mapf"><span class="seg" role="group" aria-label="Not reached yet"><button type="button" data-ghost="0" aria-pressed="true">Hide unreached</button><button type="button" data-ghost="1" aria-pressed="false">Ghost</button></span><span class="zb"><button type="button" id="zout" aria-label="Zoom out">−</button><button type="button" id="zfit" style="font-weight:600;font-size:12px">Fit</button><button type="button" id="zin" aria-label="Zoom in">+</button></span></div>
+    </div>
+  </aside>
+</main>
+
+<dialog id="hist">
+  <form method="dialog">
+    <h2>History JSON</h2>
+    <p>In the Temporal JSON format, as the SDK exports it. Replay reads it (Open a history…), and so do other tools that read histories.</p>
+    <textarea id="htext" readonly spellcheck="false" aria-label="History JSON"></textarea>
+    <div class="row"><select id="hrun" aria-label="Run"></select><a class="btn" id="hdown" download>Download</a><button class="btn" id="hcopy" type="button">Copy</button><button class="btn go" value="close">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="opendlg">
+  <form method="dialog">
+    <h2>Open a scenario</h2>
+    <p>A scenario in the simulator's format (what Download scenario writes, and what <code>simulate run --scenario</code> runs). It runs at once; Rewind takes its steps back.</p>
+    <textarea id="otext" spellcheck="false" aria-label="Scenario JSON" placeholder='{"schemaVersion": 1, "workflow": {"type": "…", "taskQueue": "…", "id": "…"}, "input": [ … ], "actions": [ … ]}'></textarea>
+    <div class="err" id="oerr" role="alert" hidden></div>
+    <div class="row"><input type="file" id="ofile" accept=".json,application/json" aria-label="Scenario file" style="margin-right:auto"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn go" id="oload" value="load">Run it</button></div>
+  </form>
+</dialog>
+
+<script src="core.js"></script>
+<script src="stepper.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+/* the diagram's reveal states */
+.rv .node,.rv .region,.rv .edge,.rv .edge-label{transition:opacity .45s ease}
+.rv .rv-off{opacity:0;pointer-events:none}
+.rv.ghost .rv-off{opacity:.11}
+.rv .node{cursor:pointer}
+.rv .node.rv-pass{opacity:.62}
+.rv .node.rv-cancel{opacity:.5}
+.rv .edge.rv-on .e{stroke-width:2.8}
+.rv .edge.rv-on.rv-hot .e{stroke:#B45309}
+.rv .node.rv-pop{animation:pop .5s cubic-bezier(.2,1.4,.4,1) both;transform-box:fill-box;transform-origin:center}
+@keyframes pop{0%{transform:scale(.86);opacity:0}100%{transform:scale(1);opacity:1}}
+.rv .trace{fill:none;stroke:#F59E0B;stroke-width:5;stroke-linecap:round;stroke-dasharray:var(--len);stroke-dashoffset:var(--len);animation:trace var(--dur,.55s) ease-out var(--del,0s) forwards}
+@keyframes trace{70%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+.rv .ring{fill:none;stroke-width:4;opacity:0}
+.rv .ring.run{opacity:1;stroke:#F59E0B;animation:ring 1.3s ease-in-out infinite}
+.rv .ring.fail{opacity:1;stroke:#DC2626}
+.rv .ring.cancel{opacity:1;stroke:#94A3B8;stroke-dasharray:5 4}
+.rv .ring.flash{animation:flash .9s ease-out both;stroke:#16A34A}
+@keyframes ring{50%{stroke-opacity:.35}}
+@keyframes flash{0%{opacity:1;stroke-width:7}100%{opacity:0;stroke-width:3}}
+.rv .bdg{opacity:0;transition:opacity .3s}.rv .bdg.on{opacity:1}
+.rv .bdg text{font:700 11px Inter,system-ui,sans-serif;text-anchor:middle;fill:#fff}
+.rv .bar-track{fill:#0000001a}.rv .bar-fill{fill:#B45309}
+.rv .sel{fill:none;stroke:#101820;stroke-width:2;stroke-dasharray:4 3}
+.rv.noanim *{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){.rv *{animation:none!important;transition:none!important}.pill.run i{animation:none}}
+

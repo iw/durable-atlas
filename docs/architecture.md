@@ -29,6 +29,7 @@ event histories (fetched from a Temporal server, or exported)
 | `render` | From IR to diagrams: the Mermaid renderer, the SVG renderer and its layout, HTML pages, the index, the time limit. | `ir`, ELK, Inter |
 | `overlay` | From IR and histories to coverage: reading histories, mapping events to nodes, coverage files, overlay diagrams, the version map, fetching from a server. | `ir`, `render`, the Temporal SDK |
 | `cli` | The commands, their options, summaries, progress lines and exit statuses. | all of the above, Clikt |
+| `simulator` | Stepping through a workflow's real code on the SDK's in-memory service: the engine that re-runs a scenario, the local server and its two pages, the init script that runs it inside a repository's build, and level 2, where a Quarkus application's activities run their own code. | the Temporal SDK and its testing library |
 
 `build-logic` holds the convention plugins every module applies (`durable-atlas.kotlin-jvm`
 and its companions). `demo/` and `fixtures/sample-monorepo/` are Gradle builds of their own:
@@ -167,6 +168,15 @@ diagram.
 
 `HistoryFetcher` is the only code that opens a network connection. It lists executions and
 downloads histories through the SDK's service client.
+
+## The simulator
+
+The `simulator` module runs a workflow's own code on the SDK's in-memory service and stops
+at the first thing the code needs from outside: its input, an activity's result, a signal,
+time passing. Each answer appends an action to a scenario, and the engine runs the whole
+scenario again on a fresh service. A local server gives the questions and every run's history
+to two pages, one to step through and one to replay a history on its Atlas diagram.
+[simulator-architecture.html](simulator-architecture.html) draws how it works, part by part.
 
 ## Where each decision lives
 

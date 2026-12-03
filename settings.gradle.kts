@@ -88,4 +88,5 @@ include(
     "render",
     "overlay",
     "cli",
+    "simulator",
 )
