@@ -17,6 +17,10 @@ Requires JDK 17.
 The tests run `OrderWorkflow` in the SDK's in-memory, time-skipping test environment. No Temporal
 service and no network are needed, apart from Gradle resolving dependencies.
 
+On a machine that cannot reach Maven Central or the Gradle Plugin Portal, set the Gradle property
+`durable-atlas.repositories` to the repositories to use in their place, as for the tool's own build
+([Building without the public repositories](../docs/install.md#building-without-the-public-repositories)).
+
 ## Layout
 
 | Path | Contents |

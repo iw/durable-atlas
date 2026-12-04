@@ -152,8 +152,10 @@ gradle installDist
 ```
 
 `installDist` is enough to get the tool. `build` also runs tests that start builds of the
-sample repository and the demo through their own `./gradlew`, which resolve their
-dependencies from Maven Central and the Gradle Plugin Portal.
+sample repository and the demo through their own `./gradlew`. The sample repository
+resolves its dependencies from Maven Central and the Gradle Plugin Portal. The demo's
+build reads `durable-atlas.repositories` too, so it can be built there with the installed
+Gradle, for the simulator for example: `gradle -p demo build`.
 
 The tool itself needs no network to draw a repository in degraded mode: the classpath it
 resolves sources against travels with the distribution. In Gradle mode the analysed
