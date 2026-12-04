@@ -473,8 +473,7 @@ class SimulationRun(
         val outstanding = mutableListOf<String>()
         val deadlines = mutableListOf<Deadline>()
         var auto: Instant? = null
-        var stuck: String? = construction.get()?.let { "the workflow could not be made: $it" }
-            ?: failure.get()?.let { "the simulator failed: $it" }
+        var taskFailed: String? = null
         val cancelRequested = mutableSetOf<String>()
         val retries = clock?.scheduled().orEmpty().filter { (at, what) -> what == "Activity Retry" && at > now }.map { it.first }.sorted()
         var i = 0
@@ -488,7 +487,7 @@ class SimulationRun(
             val name = "${ref.workflowType} ${ref.workflowId}"
             state.taskFailure?.let { failed ->
                 val failure = failed.workflowTaskFailedEventAttributes
-                stuck = stuck ?: "a workflow task of $name failed (${failure.cause.name.removePrefix("WORKFLOW_TASK_FAILED_CAUSE_")}): ${causes(failure.failure)}"
+                taskFailed = taskFailed ?: "a workflow task of $name failed (${failure.cause.name.removePrefix("WORKFLOW_TASK_FAILED_CAUSE_")}): ${causes(failure.failure)}"
             }
             val localHeld = held.values.any { it.info?.isLocal == true && it.run.runId == ref.runId && it.waits }
             if (state.taskScheduled || (state.taskStarted && !localHeld)) outstanding += "workflow task of $name"
@@ -551,6 +550,11 @@ class SimulationRun(
             val parent = byRun[child.ref.parentRunId] ?: continue
             if (!parent.closed && !parent.knowsChildClosed(child.ref.runId)) outstanding += "close of ${child.ref.workflowId} reaching its parent"
         }
+        // The worker records a workflow it cannot make, or a stand-in that fails, before the task that fails
+        // with it reaches the history; read after the histories, the record is there whenever that task is.
+        val stuck = construction.get()?.let { "the workflow could not be made: $it" }
+            ?: failure.get()?.let { "the simulator failed: $it" }
+            ?: taskFailed
         return Inspection(now, states, outstanding, deadlines, auto, stuck, cancelRequested)
     }
 
