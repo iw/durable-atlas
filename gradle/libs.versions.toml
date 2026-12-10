@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 kotlinx-serialization = "1.13.0"
 # 5.2.0 calls java.util.List.removeLast(), which only exists from JDK 21, as soon as a subcommand
 # runs. Stay on 5.1.0 while the tool targets JDK 17.
@@ -10,7 +10,7 @@ temporal = "1.41.1"
 json-path = "2.9.0"
 # The Temporal SDK logs through SLF4J. The tool gives it nowhere to log to, on purpose.
 slf4j = "2.0.20"
-junit = "5.14.4"
+junit = "5.14.5"
 # The standalone Kotlin Analysis API. It is not a stable API: its artifacts must have exactly the
 # version of the Kotlin compiler they wrap, and the IntelliJ platform modules must have exactly the
 # version that Kotlin release was built against (`versions.intellijSdk` in the Kotlin repository's
@@ -22,7 +22,7 @@ kotlinx-collections-immutable = "0.5.1"
 json-schema-validator = "3.0.9"
 # Layout engine of the SVG diagrams (EPL-2.0). It asks for Guava as an open version range, so
 # Guava is left out of its dependencies and named here instead.
-elk = "0.12.1"
+elk = "0.12.2"
 guava = "33.8.0-jre"
 # Run-time library of the layout engine's generated code, which its published metadata leaves out.
 # 2.43.0 and later are compiled for JDK 21. Stay on 2.42.0 while the tool targets JDK 17.
